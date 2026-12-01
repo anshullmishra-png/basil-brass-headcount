@@ -171,7 +171,7 @@ rule_versions(id uuid pk, prompt text, dietary_categories text[], status text, a
 
 | Piece | Service |
 |---|---|
-| App + API | Vercel (Hobby) — https://your-app.vercel.app |
+| App + API | Vercel (Hobby) — https://basil-brass-headcount-ivory.vercel.app |
 | Database | Neon Postgres (`DATABASE_URL`) |
 | Scheduler | cron-job.org → `/api/tick` every minute |
 | Send email | Host's Google Workspace SMTP (`EMAIL_PROVIDER=smtp`) — sent as the host's own address |

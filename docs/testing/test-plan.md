@@ -12,7 +12,7 @@ never send real email and never call the LLM.
 | Type | Command | Tests | Result |
 |---|---|---|---|
 | Smoke (local) | `npm run test:smoke` | 11 | ✅ all pass |
-| Smoke (live deploy) | `npm run smoke:live -- https://your-app.vercel.app` | 10 checks | Not yet run against your deploy |
+| Smoke (live deploy) | `npm run smoke:live -- https://basil-brass-headcount-ivory.vercel.app` | 11 checks | ✅ 11/11 |
 | Unit | `npm run test:unit` | 149 | ✅ all pass |
 | Integration | `npm run test:integration` | 41 | ✅ all pass |
 | Functional | `npm run test:functional` | 45 | ✅ all pass |
