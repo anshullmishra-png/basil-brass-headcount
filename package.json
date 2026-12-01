@@ -1,0 +1,47 @@
+{
+  "name": "basil-brass-headcount",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest run",
+    "test:smoke": "vitest run tests/smoke",
+    "test:unit": "vitest run tests/unit tests/allocate tests/applyReading tests/contact tests/reader.test tests/report tests/roster tests/send tests/template",
+    "test:integration": "vitest run tests/integration tests/tick tests/feedback tests/resend tests/smtp tests/store.pg",
+    "test:functional": "vitest run tests/functional",
+    "test:e2e": "vitest run tests/e2e",
+    "test:acceptance": "vitest run tests/acceptance",
+    "test:perf": "PERF=1 vitest run tests/performance",
+    "test:explore": "EXPLORE_RUNS=1000 vitest run tests/exploratory",
+    "test:tc": "TC=1 vitest run tests/tc",
+    "test:tc:sheet": "TC=1 tsx scripts/run-tc-sheet.ts",
+    "smoke:live": "node scripts/smoke.mjs",
+    "test:reader": "READER_LIVE=1 vitest run tests/reader.live.test.ts",
+    "simulate": "tsx scripts/simulate-event.ts",
+    "migrate": "node --env-file=.env.local scripts/migrate.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "@supabase/supabase-js": "^2.119.2",
+    "next": "^15.5.29",
+    "nodemailer": "^10.6.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "svix": "^2.11.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "fast-check": "^4.11.0",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
