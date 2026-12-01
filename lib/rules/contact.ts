@@ -5,6 +5,9 @@ export type ContactDecision = { ok: true } | { ok: false; reason: string };
 /** Pure. Decides whether `kind` may be emailed to `guest` at `now`. Re-checked inside send.ts right before every send (HR-5). */
 export function canEmail(event: Event, guest: Guest, kind: GuestMessageKind, now: Date): ContactDecision {
   if (guest.event_id !== event.id) return { ok: false, reason: "guest_not_in_event" };
+  // A reply always gets one acknowledgement, even after a "no" (which sets do_not_contact to stop reminders).
+  // Only an explicit opt-out ("stop emailing me") silences it.
+  if (kind === "reply_ack") return guest.opted_out ? { ok: false, reason: "opted_out" } : { ok: true };
   if (guest.do_not_contact) return { ok: false, reason: "do_not_contact" };
   const closed = !!event.closed_at || now >= event.closes_at;
   switch (kind) {
@@ -26,6 +29,7 @@ export function canEmail(event: Event, guest: Guest, kind: GuestMessageKind, now
       if (closed) return { ok: false, reason: "window_closed" };
       return { ok: true };
     case "waitlist":
+    case "confirmation":
       return { ok: true };
   }
 }

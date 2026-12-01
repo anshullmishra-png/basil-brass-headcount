@@ -1,6 +1,6 @@
 export type GuestState = "PENDING" | "INVITED" | "AWAITING" | "YES" | "NO" | "UNCLEAR" | "CLARIFY_SENT" | "OPT_OUT";
 export type FinalStatus = "ATTENDING" | "DECLINED" | "WAITLISTED" | "NO_REPLY";
-export type GuestMessageKind = "invite" | "reminder" | "clarification" | "waitlist";
+export type GuestMessageKind = "invite" | "reminder" | "clarification" | "waitlist" | "reply_ack" | "confirmation";
 export type HostMessageKind = "final" | "escalation" | "file_error" | "unmatched_notice" | "send_failure";
 export type MessageKind = GuestMessageKind | HostMessageKind | "reply" | "auto_reply";
 

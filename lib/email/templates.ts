@@ -23,6 +23,30 @@ export const waitlist = (e: Event, g: Guest): Rendered => ({
   body: `Hi ${g.name},\n\nThank you for replying. ${e.name} is now full, so you don't have a seat yet. You're on the waitlist, and we'll email you if a seat opens up.\n\nWarm regards,\nBasil & Brass`,
 });
 
+const people = (n: number) => (n === 1 ? "1 person" : `${n} people`);
+const dietLine = (g: Guest) => {
+  const all = [...new Set([...g.dietary, ...g.plus_one_dietary])];
+  return all.length ? `Dietary requirements noted: ${all.join(", ")}.\n\n` : "";
+};
+
+/** Sent right after each reply is read, so every response gets an answer. */
+export type AckKind = "yes" | "no" | "declined_unclear" | "late";
+export const replyAck = (e: Event, g: Guest, kind: AckKind): Rendered => {
+  const bodies: Record<AckKind, string> = {
+    yes: `Thank you for your reply. We've noted that you're coming to ${e.name}: ${people(1 + g.plus_ones)} in total.\n\n${dietLine(g)}Seats are confirmed when RSVPs close. We'll email you then to confirm your table.`,
+    no: `Thank you for letting us know. We've noted that you won't be able to come to ${e.name}. We'll miss you, and we hope to see you next time.`,
+    declined_unclear: `Thank you for your reply. We still couldn't tell whether you're coming to ${e.name}, so we've noted you as not attending. If that's wrong, please contact the host directly.`,
+    late: `Thank you for your reply. RSVPs for ${e.name} have already closed, so we couldn't add it to the guest list. If you'd still like to come, please contact the host directly.`,
+  };
+  return { subject: `We received your reply: ${e.name}`, body: `Hi ${g.name},\n\n${bodies[kind]}\n\nWarm regards,\nBasil & Brass` };
+};
+
+/** Sent at close to every guest who got a seat. */
+export const confirmation = (e: Event, g: Guest, partySize: number): Rendered => ({
+  subject: `Your table is confirmed: ${e.name}`,
+  body: `Hi ${g.name},\n\nGood news: your table at ${e.name} is confirmed for ${people(partySize)}.\n\n${dietLine(g)}We look forward to seeing you.\n\nWarm regards,\nBasil & Brass`,
+});
+
 export const fileError = (errors: string[]): Rendered => ({
   subject: `Guest list problem: nothing has been sent`,
   body: `We couldn't use the guest list you uploaded, so no emails have been sent to any guest.\n\nPlease fix the following and upload it again:\n\n${errors.map((x) => `- ${x}`).join("\n")}`,
@@ -43,6 +67,7 @@ export const unmatchedNotice = (from: string, subject: string): Rendered => ({
 export interface FailedSend { kind: string; to: string; attempts: number; delivered: boolean }
 const KIND_LABEL: Record<string, string> = {
   invite: "Invitation", reminder: "Reminder", clarification: "Clarification", waitlist: "Waitlist notice",
+  reply_ack: "Reply acknowledgement", confirmation: "Table confirmation",
   final: "Final headcount", escalation: "Escalation", unmatched_notice: "Unmatched-reply notice",
 };
 export const sendFailure = (e: Event, failed: FailedSend[]): Rendered => {

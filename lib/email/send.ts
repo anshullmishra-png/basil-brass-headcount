@@ -6,7 +6,11 @@ import type { Event, Guest, GuestMessageKind, HostMessageKind, Message } from ".
 import type { EmailProvider } from "./provider";
 import type { Rendered } from "./templates";
 
-export interface SendDeps { store: Store; provider: EmailProvider; clock: Clock; fromEmail: string; inboundDomain: string }
+export interface SendDeps {
+  store: Store; provider: EmailProvider; clock: Clock; fromEmail: string; inboundDomain: string;
+  /** Reply-To for a guest's token. Unset: rsvp+TOKEN@inboundDomain. With Gmail: mailbox+rsvp-TOKEN@gmail.com (see replyAddress in deps.ts). */
+  replyAddress?: (token: string) => string;
+}
 export type SendResult = { sent: true; message: Message } | { sent: false; reason: string };
 
 export function withPrefix(eventCode: string | null, subject: string): string {
@@ -26,7 +30,8 @@ export async function sendToGuest(
   const d = canEmail(event, guest, kind, now);
   if (!d.ok) return { sent: false, reason: d.reason };
   const r = render(event, guest);
-  return deliver(deps, event, guest.id, guest.email, kind, idempotencyKey, r, `rsvp+${guest.reply_token}@${deps.inboundDomain}`);
+  const replyTo = deps.replyAddress ? deps.replyAddress(guest.reply_token) : `rsvp+${guest.reply_token}@${deps.inboundDomain}`;
+  return deliver(deps, event, guest.id, guest.email, kind, idempotencyKey, r, replyTo);
 }
 
 /** The ONLY way the host is emailed. Recipient is always the event's host_email (or, for file errors, the validated host). */
@@ -41,7 +46,8 @@ async function deliver(
   deps: SendDeps, event: Event | null, guestId: string | null, to: string, kind: Message["kind"], key: string, r: Rendered, replyTo?: string, eventCode?: string | null,
 ): Promise<SendResult> {
   const subject = withPrefix(event?.event_code ?? eventCode ?? null, r.subject);
-  const messageId = `<${randomUUID()}@${deps.inboundDomain}>`;
+  // Message-ID on the sender's own domain, so replies' In-Reply-To can be matched back to this message.
+  const messageId = `<${randomUUID()}@${deps.fromEmail.split("@")[1] || deps.inboundDomain}>`;
   const claimed = await deps.store.claimMessage({
     event_id: event?.id ?? null, guest_id: guestId, direction: "out", kind, to_email: to, subject, body: r.body,
     provider_id: messageId, idempotency_key: key, status: "queued", sent_at: null, matched: true, late: false, in_reply_to: null,

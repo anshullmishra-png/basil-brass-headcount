@@ -64,12 +64,12 @@ describe("tick", () => {
     expect((await guest(1)).reminders_sent).toBe(2);
   });
 
-  it("HR-5: a guest who declined is never emailed again", async () => {
+  it("HR-5: a guest who declined gets one acknowledgement of their reply, then is never emailed again", async () => {
     await tick(deps);
     await reply(guests[0], "no, sorry");
     expect((await guest(0)).do_not_contact).toBe(true);
     for (let i = 0; i < 6; i++) { clock.advanceMinutes(30); await tick(deps); }
-    expect((await store.listMessages({ guestId: guests[0].id, direction: "out" })).map((m) => m.kind)).toEqual(["invite"]);
+    expect((await store.listMessages({ guestId: guests[0].id, direction: "out" })).map((m) => m.kind)).toEqual(["invite", "reply_ack"]);
   });
 
   it("HR-5: do_not_contact flipped after queueing is respected at send time", async () => {

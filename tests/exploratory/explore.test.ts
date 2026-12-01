@@ -44,13 +44,17 @@ describe("exploration: random event histories never break a hard rule", () => {
       const violations: string[] = [];
       const seen = new Set<string>();
 
-      // HR-5 is checked as it happens: no new email may reach a guest who is do-not-contact at that moment.
+      // HR-5 is checked as it happens: no new email may reach a guest who is do-not-contact at that moment,
+      // except the one acknowledgement of the reply that made them do-not-contact (never to an opted-out guest).
       const checkNewSends = async () => {
-        const dnc = new Set((await d.store.listGuests(eventId)).filter((g) => g.do_not_contact).map((g) => g.email));
+        const now = await d.store.listGuests(eventId);
+        const dnc = new Set(now.filter((g) => g.do_not_contact).map((g) => g.email));
+        const optedOut = new Set(now.filter((g) => g.opted_out).map((g) => g.email));
         for (const m of await d.store.listMessages({ eventId, direction: "out" })) {
           if (m.status !== "sent" || seen.has(m.id)) continue;
           seen.add(m.id);
-          if (dnc.has(m.to_email!)) violations.push(`HR-5: ${m.kind} sent to do-not-contact ${m.to_email}`);
+          if (optedOut.has(m.to_email!)) violations.push(`HR-5: ${m.kind} sent to opted-out ${m.to_email}`);
+          else if (dnc.has(m.to_email!) && m.kind !== "reply_ack") violations.push(`HR-5: ${m.kind} sent to do-not-contact ${m.to_email}`);
         }
       };
       const runTick = async () => { await checkNewSends(); await tick(d); await checkNewSends(); };

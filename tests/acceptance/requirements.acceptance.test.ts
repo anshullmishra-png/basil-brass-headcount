@@ -86,7 +86,8 @@ describe("HR-5 · never email a guest again after they decline or opt out", () =
     await replyAs(d, guests[0], "yes still coming, but stop emailing me");
     await toClose();
     expect(reportLines((await finalEmail(d, eventId))!.body)).toEqual(["G001 | ATTENDING | 1"]);
-    expect((await sentOut(d, eventId)).filter((m) => m.to_email === guests[0].email).map((m) => m.kind)).toEqual(["invite"]);
+    // The first "yes" was acknowledged; after the opt-out: no acknowledgement and no table confirmation.
+    expect((await sentOut(d, eventId)).filter((m) => m.to_email === guests[0].email).map((m) => m.kind)).toEqual(["invite", "reply_ack"]);
   });
 });
 

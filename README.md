@@ -20,10 +20,10 @@ Event hosts upload one Excel file; the app emails every guest, reads their free-
 | `LLM_API_KEY` | Optional. Key for `LLM_BASE_URL`, such as a Gemini API key. Blank means `OPENROUTER_API_KEY`. With Gemini, also set `LLM_MODEL=gemini-2.5-flash` and `MISREAD_MODEL=gemini-2.5-pro`. |
 | `LLM_MODEL` | Model for the reply reader. Default `google/gemini-2.5-flash`. |
 | `MISREAD_MODEL` | Model for the v2 misread finder. Default `anthropic/claude-sonnet-4.5`. |
-| `EMAIL_PROVIDER` | `postmark` for real email, `fake` for local dev and tests. Unset defaults to `fake`. |
+| `EMAIL_PROVIDER` | `smtp` (Gmail), `resend` or `postmark` for real email; `fake` for local dev and tests. Unset defaults to `fake`. |
 | `POSTMARK_TOKEN` | Postmark server token for outbound sends. Used when `EMAIL_PROVIDER=postmark`. |
-| `INBOUND_DOMAIN` | Domain for Reply-To addresses, `rsvp+{token}@INBOUND_DOMAIN`. |
-| `FROM_EMAIL` | Sender address on all outbound email. |
+| `INBOUND_DOMAIN` | Optional. Domain for Reply-To addresses, `rsvp+{token}@INBOUND_DOMAIN`, received by Resend or Postmark. **Leave empty with Gmail:** replies then come back to the sending mailbox as `you+rsvp-{token}@gmail.com` and are read from the inbox each tick. |
+| `FROM_EMAIL` | Sender address on all outbound email. Required for real sending; placeholder addresses (example.com) are refused. |
 | `CRON_SECRET` | Bearer token that protects `/api/tick`. |
 | `INBOUND_WEBHOOK_SECRET` | Shared secret that protects `/api/inbound`. |
 | `ADMIN_PASSCODE` | Shared passcode for the upload page and the v2 feedback routes. |
@@ -45,6 +45,12 @@ Event hosts upload one Excel file; the app emails every guest, reads their free-
 - **Supabase:** alternatively, schedule `pg_cron` with `pg_net` to call `/api/tick` every minute with the header `Authorization: Bearer <CRON_SECRET>`.
 
 ## Inbound email
+
+**Gmail (no domain needed).** With `EMAIL_PROVIDER=smtp`, the Google OAuth variables set and `INBOUND_DOMAIN` empty, invites set `Reply-To: you+rsvp-{token}@gmail.com`. Each `/api/tick` call reads unread inbox mail through the Gmail API (enable the Gmail API in the Google Cloud project), processes only messages that carry a reply token or answer one of the app's emails, and marks those read. Other mail is not opened or changed.
+
+**Every reply gets an answer.** A yes is acknowledged with the party size and dietary needs, a no with a short thank-you, an unclear reply with the single clarification, a second unclear reply as not attending, and a late reply as too late. Seated guests get a table confirmation at close; waitlisted guests get the waitlist email. Opted-out guests get nothing.
+
+**Postmark / Resend:**
 
 1. In Postmark, set the inbound webhook URL to `https://<your-host>/api/inbound?secret=$INBOUND_WEBHOOK_SECRET`.
 2. Outbound invites set `Reply-To: rsvp+{guest_token}@INBOUND_DOMAIN`, so each reply is matched to its guest. Replies with no matching token are stored as unmatched and the host is told. Auto-replies are ignored.

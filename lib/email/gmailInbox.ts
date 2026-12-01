@@ -1,0 +1,103 @@
+import type { AppDeps } from "../deps";
+import { processInbound, TOKEN } from "../guests/processReply";
+
+/**
+ * Reads guests' replies from the sending Gmail mailbox (no inbound domain needed).
+ * Invites go out with Reply-To mailbox+rsvp-TOKEN@gmail.com, which Gmail delivers to the same inbox.
+ * Each tick: list unread inbox mail, keep only messages that carry a reply token or answer one of our
+ * emails (In-Reply-To / References), hand each to processInbound, then mark it read. Anything else in
+ * the mailbox is never opened in full and never marked read.
+ * Uses the same OAuth client and refresh token as sending (scope https://mail.google.com/).
+ */
+
+type Fetch = typeof fetch;
+const API = "https://gmail.googleapis.com/gmail/v1/users/me";
+
+export function gmailInboxConfigured(env: Record<string, string | undefined> = process.env): boolean {
+  return env.EMAIL_PROVIDER === "smtp" && !env.INBOUND_DOMAIN && !!(env.GOOGLE_REFRESH_TOKEN && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+}
+
+export async function gmailAccessToken(env: Record<string, string | undefined>, f: Fetch = fetch): Promise<string> {
+  const r = await f("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID ?? "", client_secret: env.GOOGLE_CLIENT_SECRET ?? "",
+      refresh_token: env.GOOGLE_REFRESH_TOKEN ?? "", grant_type: "refresh_token",
+    }),
+  });
+  const j = (await r.json()) as { access_token?: string; error?: string };
+  if (!j.access_token) throw new Error(`gmail token refresh failed (${j.error ?? r.status})`);
+  return j.access_token;
+}
+
+interface Part { mimeType?: string; body?: { data?: string }; parts?: Part[]; headers?: { name: string; value: string }[] }
+interface GmailMessage { id: string; internalDate?: string; payload?: Part }
+
+const b64url = (s: string) => Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+
+export function headerMap(m: GmailMessage): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const h of m.payload?.headers ?? []) out[h.name] = out[h.name] ? `${out[h.name]}, ${h.value}` : h.value;
+  return out;
+}
+const get = (h: Record<string, string>, name: string) => Object.entries(h).find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1];
+
+/** Plain-text body: the first text/plain part, else text/html with tags stripped. */
+export function bodyText(p: Part | undefined): string {
+  if (!p) return "";
+  const find = (q: Part, type: string): string | null => {
+    if (q.mimeType === type && q.body?.data) return b64url(q.body.data);
+    for (const c of q.parts ?? []) { const t = find(c, type); if (t !== null) return t; }
+    return null;
+  };
+  const plain = find(p, "text/plain");
+  if (plain !== null) return plain;
+  const html = find(p, "text/html");
+  if (html !== null) return html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  return p.body?.data ? b64url(p.body.data) : "";
+}
+
+const addresses = (v: string | undefined) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const ids = (v: string | undefined) => (v ?? "").match(/<[^>]+>/g) ?? [];
+
+export interface PollResult { scanned: number; processed: number; errors: number }
+
+export async function pollGmailInbox(deps: AppDeps, env: Record<string, string | undefined> = process.env, f: Fetch = fetch): Promise<PollResult> {
+  const token = await gmailAccessToken(env, f);
+  const auth = { Authorization: `Bearer ${token}` };
+  const q = encodeURIComponent("in:inbox is:unread newer_than:7d -from:me");
+  const list = (await (await f(`${API}/messages?maxResults=50&q=${q}`, { headers: auth })).json()) as { messages?: { id: string }[] };
+  const out: PollResult = { scanned: 0, processed: 0, errors: 0 };
+
+  // Oldest first, so a guest's replies are applied in the order they were sent.
+  for (const { id } of (list.messages ?? []).reverse()) {
+    out.scanned++;
+    try {
+      const meta = (await (await f(`${API}/messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To&metadataHeaders=In-Reply-To&metadataHeaders=References`, { headers: auth })).json()) as GmailMessage;
+      const mh = headerMap(meta);
+      const recipients = [...addresses(get(mh, "To")), ...addresses(get(mh, "Cc")), ...addresses(get(mh, "Delivered-To")), ...addresses(get(mh, "X-Original-To"))];
+      const hasToken = recipients.some((a) => TOKEN.test(a));
+      let inReplyTo = ids(get(mh, "In-Reply-To"))[0];
+      let ours = false;
+      for (const ref of [...ids(get(mh, "In-Reply-To")), ...ids(get(mh, "References")).reverse()]) {
+        if (await deps.store.findMessageByProviderId(ref)) { ours = true; inReplyTo = ref; break; }
+      }
+      if (!hasToken && !ours) continue; // not an RSVP reply: leave it alone
+
+      const full = (await (await f(`${API}/messages/${id}?format=full`, { headers: auth })).json()) as GmailMessage;
+      const h = headerMap(full);
+      h["Message-ID"] = get(h, "Message-ID") ?? `gmail:${id}`; // de-duplicates re-reads
+      await processInbound(deps, {
+        from: get(h, "From") ?? "", to: recipients.map((a) => a.replace(/^.*<([^>]+)>.*$/, "$1")), subject: get(h, "Subject") ?? "",
+        body: bodyText(full.payload), headers: h, inReplyTo, receivedAt: full.internalDate ? new Date(Number(full.internalDate)) : deps.clock.now(),
+      });
+      await f(`${API}/messages/${id}/modify`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ removeLabelIds: ["UNREAD"] }) });
+      out.processed++;
+    } catch (e) {
+      out.errors++;
+      console.error(`gmail inbox: message ${id} failed: ${(e as Error).message}`);
+    }
+  }
+  return out;
+}

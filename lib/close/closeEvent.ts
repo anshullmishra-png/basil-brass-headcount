@@ -38,7 +38,12 @@ export async function sendCloseEmails(deps: SendDeps, eventId: string): Promise<
   const used = [...allocation.values()].reduce((s, a) => s + (a.status === "ATTENDING" ? a.party_size : 0), 0);
 
   for (const g of guests) {
-    if (allocation.get(g.id)!.status === "WAITLISTED") await sendToGuest(deps, eventId, g.id, "waitlist", `${g.id}:waitlist`, T.waitlist);
+    const status = allocation.get(g.id)!.status;
+    if (status === "WAITLISTED") await sendToGuest(deps, eventId, g.id, "waitlist", `${g.id}:waitlist`, T.waitlist);
+    if (status === "ATTENDING") {
+      const size = allocation.get(g.id)!.party_size;
+      await sendToGuest(deps, eventId, g.id, "confirmation", `${g.id}:confirmation`, (e, gg) => T.confirmation(e, gg, size));
+    }
   }
   for (const g of guests) {
     if (g.vip && allocation.get(g.id)!.status === "NO_REPLY") {
@@ -59,7 +64,7 @@ export async function needsCloseRetry(deps: SendDeps, eventId: string, closedAt:
   const out = await deps.store.listMessages({ eventId, direction: "out" });
   const sentKeys = new Set(out.filter((m) => m.status === "sent").map((m) => m.idempotency_key));
   // a failed send keeps its row with the key renamed to "<key>:failed:<id>"; it's resolved once "<key>" was sent
-  const unresolved = out.some((m) => m.status === "failed" && ["final", "waitlist", "escalation"].includes(m.kind)
+  const unresolved = out.some((m) => m.status === "failed" && ["final", "waitlist", "confirmation", "escalation"].includes(m.kind)
     && !sentKeys.has((m.idempotency_key ?? "").split(":failed:")[0]));
   return unresolved || !out.some((m) => m.kind === "final" && m.status === "sent");
 }

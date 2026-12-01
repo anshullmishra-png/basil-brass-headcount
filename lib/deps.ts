@@ -23,9 +23,35 @@ export async function getDeps(): Promise<AppDeps> {
     : process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY ? SupabaseStore.fromEnv()
     : (memStore ??= new MemoryStore());
   const provider = fake ? (fakeProvider ??= new FakeProvider()) : process.env.EMAIL_PROVIDER === "smtp" ? new SmtpProvider() : process.env.EMAIL_PROVIDER === "resend" ? new ResendProvider() : new PostmarkProvider();
-  return {
-    store, provider, clock: systemClock, reader: readReply,
-    fromEmail: process.env.FROM_EMAIL ?? "headcount@example.com",
-    inboundDomain: process.env.INBOUND_DOMAIN ?? "inbound.example.com",
-  };
+  if (fake) {
+    return {
+      store, provider, clock: systemClock, reader: readReply,
+      fromEmail: process.env.FROM_EMAIL ?? "headcount@example.com",
+      inboundDomain: process.env.INBOUND_DOMAIN ?? "inbound.example.com",
+    };
+  }
+  const { fromEmail, inboundDomain, replyAddress } = realAddresses(process.env);
+  return { store, provider, clock: systemClock, reader: readReply, fromEmail, inboundDomain, replyAddress };
+}
+
+/**
+ * Real sending never uses placeholder addresses. FROM_EMAIL is required. Replies come back either to
+ * rsvp+TOKEN@INBOUND_DOMAIN (an inbound provider such as Resend) or, with no INBOUND_DOMAIN, to the
+ * sending mailbox itself as mailbox+rsvp-TOKEN@domain (Gmail delivers "+" addresses to the same inbox;
+ * the tick reads them via the Gmail API).
+ */
+export function realAddresses(env: Record<string, string | undefined>) {
+  const fromEmail = env.FROM_EMAIL?.trim();
+  if (!fromEmail || !fromEmail.includes("@") || /@(example\.(com|org|net)|.*\.test)$/i.test(fromEmail)) {
+    throw new Error("FROM_EMAIL must be set to a real sending address when EMAIL_PROVIDER is not 'fake'.");
+  }
+  const domain = env.INBOUND_DOMAIN?.trim();
+  if (domain) {
+    if (/(^|\.)example\.(com|org|net)$/i.test(domain)) throw new Error("INBOUND_DOMAIN is a placeholder; set a real domain or leave it empty to receive replies in the sending mailbox.");
+    return { fromEmail, inboundDomain: domain, replyAddress: undefined };
+  }
+  const mailbox = (env.SMTP_USER?.trim() || fromEmail).toLowerCase();
+  const [local, host] = mailbox.split("@");
+  const base = local.split("+")[0];
+  return { fromEmail, inboundDomain: host, replyAddress: (token: string) => `${base}+rsvp-${token}@${host}` };
 }

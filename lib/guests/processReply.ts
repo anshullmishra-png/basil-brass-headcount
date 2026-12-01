@@ -11,7 +11,14 @@ export interface InboundMail {
 }
 export interface ProcessResult { matched: boolean; guestId?: string; action: string }
 
-const TOKEN = /rsvp\+([A-Za-z0-9_-]+)@/i;
+/** Matches both reply address styles: rsvp+TOKEN@inbound-domain and mailbox+rsvp-TOKEN@gmail.com (see replyAddress). */
+export const TOKEN = /(?:rsvp\+|\+rsvp-)([A-Za-z0-9_-]+)@/i;
+
+function ackKind(g: Guest): T.AckKind | null {
+  if (g.state === "YES") return "yes";
+  if (g.state === "NO") return g.outcome_note === "unclear_after_clarification" ? "declined_unclear" : "no";
+  return null;
+}
 
 /** Handles one inbound email: match to a guest, store, read, apply, maybe send the single clarification. Reply text is data only (HR-11). */
 export async function processInbound(deps: SendDeps & { reader: Reader }, mail: InboundMail): Promise<ProcessResult> {
@@ -56,7 +63,10 @@ export async function processInbound(deps: SendDeps & { reader: Reader }, mail: 
   const late = mail.receivedAt >= event.closes_at || !!event.closed_at;
   const msg = await store.claimMessage({ ...base, kind: "reply", matched: true, late });
   if (!msg) return { matched: true, guestId: guest.id, action: "duplicate" };
-  if (late) return { matched: true, guestId: guest.id, action: "late" };
+  if (late) {
+    await sendToGuest(deps, event.id, guest.id, "reply_ack", `${msg.id}:ack`, (e, g) => T.replyAck(e, g, "late"));
+    return { matched: true, guestId: guest.id, action: "late" };
+  }
 
   const rv = event.rule_version_id ? (await store.listRuleVersions()).find((r) => r.id === event.rule_version_id) : undefined;
   const out = await deps.reader(
@@ -68,12 +78,16 @@ export async function processInbound(deps: SendDeps & { reader: Reader }, mail: 
     prompt_version: out.promptVersion, rule_version_id: event.rule_version_id, host_marked_wrong: false,
   });
   const { patch, action } = applyReading(guest, out.reading, mail.receivedAt, event.closes_at);
-  await store.updateGuest(guest.id, patch);
+  const updated = await store.updateGuest(guest.id, patch);
 
   if (action === "send_clarification") {
     const text = cleanReply(mail.body);
     const r = await sendToGuest(deps, event.id, guest.id, "clarification", `${guest.id}:clarification`, (e, g) => T.clarification(e, g, text));
     if (r.sent || r.reason === "duplicate") await store.updateGuest(guest.id, { clarification_sent: true, state: "CLARIFY_SENT" });
+  } else {
+    // Every other reply gets an acknowledgement of where the guest now stands (send.ts skips it for opted-out guests).
+    const ack = ackKind(updated);
+    if (ack) await sendToGuest(deps, event.id, guest.id, "reply_ack", `${msg.id}:ack`, (e, g) => T.replyAck(e, g, ack));
   }
   return { matched: true, guestId: guest.id, action };
 }
