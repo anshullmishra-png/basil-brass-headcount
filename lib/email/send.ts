@@ -13,6 +13,9 @@ export interface SendDeps {
 }
 export type SendResult = { sent: true; message: Message } | { sent: false; reason: string };
 
+/** Events whose code starts with DEMO- are for showing the dashboard: their emails are stored as sent but never delivered. */
+export const isDemoEvent = (code: string | null | undefined) => !!code && /^DEMO-/i.test(code);
+
 export function withPrefix(eventCode: string | null, subject: string): string {
   const tag = `[${eventCode ?? "UNKNOWN"}]`;
   return subject.startsWith(tag) ? subject : `${tag} ${subject}`;
@@ -54,7 +57,10 @@ async function deliver(
   });
   if (!claimed) return { sent: false, reason: "duplicate" }; // HR-12
   try {
-    await deps.provider.send({ to, from: deps.fromEmail, subject, body: r.body, replyTo, messageId, idempotencyKey: key });
+    // Demo events (code DEMO-…) are recorded like real ones but never leave the app.
+    if (!isDemoEvent(event?.event_code ?? eventCode)) {
+      await deps.provider.send({ to, from: deps.fromEmail, subject, body: r.body, replyTo, messageId, idempotencyKey: key });
+    }
     const sent_at = deps.clock.now();
     await deps.store.updateMessage(claimed.id, { status: "sent", sent_at });
     return { sent: true, message: { ...claimed, status: "sent", sent_at } };
