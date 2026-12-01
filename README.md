@@ -15,7 +15,9 @@ Event hosts upload one Excel file; the app emails every guest, reads their free-
 |---|---|
 | `SUPABASE_URL` | Supabase project URL (used when `EMAIL_PROVIDER` is not `fake`). |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-side Supabase key for all state reads and writes. Keep it secret. |
-| `OPENROUTER_API_KEY` | Key for the OpenRouter API, which serves both LLM calls. |
+| `OPENROUTER_API_KEY` | Key for the OpenRouter API, which serves both LLM calls by default. |
+| `LLM_BASE_URL` | Optional. Any OpenAI-compatible API. For Gemini directly: `https://generativelanguage.googleapis.com/v1beta/openai`. Blank means OpenRouter. |
+| `LLM_API_KEY` | Optional. Key for `LLM_BASE_URL`, such as a Gemini API key. Blank means `OPENROUTER_API_KEY`. With Gemini, also set `LLM_MODEL=gemini-2.5-flash` and `MISREAD_MODEL=gemini-2.5-pro`. |
 | `LLM_MODEL` | Model for the reply reader. Default `google/gemini-2.5-flash`. |
 | `MISREAD_MODEL` | Model for the v2 misread finder. Default `anthropic/claude-sonnet-4.5`. |
 | `EMAIL_PROVIDER` | `postmark` for real email, `fake` for local dev and tests. Unset defaults to `fake`. |

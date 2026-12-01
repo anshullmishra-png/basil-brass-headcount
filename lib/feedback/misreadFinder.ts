@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DIETARY } from "../reader/schema";
+import { llmKey, llmUrl } from "../reader/llm";
 import type { Store } from "../store/types";
 import type { RuleVersion, StoredReading } from "../types";
 
@@ -30,9 +31,9 @@ export async function suggestFixes(
   const model = process.env.MISREAD_MODEL || "anthropic/claude-sonnet-4.5";
   const cases = misreads.slice(0, 30).map((m) => ({ model_reading: m.reading, evidence: m.reading.evidence, confidence: m.confidence }));
   try {
-    const res = await f("https://openrouter.ai/api/v1/chat/completions", {
+    const res = await f(llmUrl(), {
       method: "POST",
-      headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${llmKey()}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model, temperature: 0,
         messages: [

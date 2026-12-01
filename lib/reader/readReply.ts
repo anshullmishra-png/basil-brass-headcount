@@ -2,6 +2,7 @@ import type { ReplyReading } from "../types";
 import { cleanReply, HEDGE } from "./clean";
 import { promptVersion, systemPrompt, userPrompt } from "./prompt";
 import { makeReadingSchema, replyReadingJsonSchema } from "./schema";
+import { llmKey, llmUrl } from "./llm";
 
 export interface ReadInput { guestName: string; emailBody: string; isClarificationReply: boolean }
 export interface ReadOutput { reading: ReplyReading; model: string; promptVersion: string; raw: string | null }
@@ -24,7 +25,7 @@ export function postProcess(rawJson: unknown, cleanedText: string, categories?: 
   return r;
 }
 
-/** OpenRouter implementation. Model from LLM_MODEL (ADR-0001). */
+/** OpenAI-compatible LLM call (OpenRouter by default, see llm.ts). Model from LLM_MODEL (ADR-0001). */
 export const readReply: Reader = async ({ guestName, emailBody, isClarificationReply }, opts) => {
   const model = process.env.LLM_MODEL || "google/gemini-2.5-flash";
   const text = cleanReply(emailBody);
@@ -32,9 +33,9 @@ export const readReply: Reader = async ({ guestName, emailBody, isClarificationR
   if (!text) return { reading: unclearReading("empty"), model, promptVersion: PROMPT_VERSION, raw: null };
   let raw: string | null = null;
   try {
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const res = await fetch(llmUrl(), {
       method: "POST",
-      headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${llmKey()}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model,
         temperature: 0,
@@ -46,7 +47,7 @@ export const readReply: Reader = async ({ guestName, emailBody, isClarificationR
       }),
       signal: AbortSignal.timeout(30_000),
     });
-    if (!res.ok) throw new Error(`openrouter ${res.status}`);
+    if (!res.ok) throw new Error(`llm ${res.status}`);
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
     raw = data.choices?.[0]?.message?.content ?? null;
     const json = raw ? JSON.parse(raw.replace(/^```(json)?|```$/g, "").trim()) : null;
