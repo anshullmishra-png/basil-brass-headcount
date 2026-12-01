@@ -135,6 +135,8 @@ describe("reading replies from the Gmail inbox", () => {
       a: { headers: [["To", `host+rsvp-${guests[0].reply_token}@gmail.com`], ["From", guests[0].email], ["Subject", "Re: invite"], ["Message-ID", "<a@x>"]], body: "yes" },
       // reply sent to the plain address, matched by In-Reply-To
       b: { headers: [["To", "host@gmail.com"], ["From", guests[1].email], ["Subject", "Re: invite"], ["Message-ID", "<b@x>"], ["In-Reply-To", invite2.messageId!]], body: "no, sorry" },
+      // a copy of our own outgoing invite (self-sent): not a reply, must be skipped
+      d: { headers: [["To", guests[1].email], ["From", "host@gmail.com"], ["Subject", "[EV-01] You're invited"], ["Message-ID", invite2.messageId!]], body: "invite" },
       // unrelated personal mail
       c: { headers: [["To", "host@gmail.com"], ["From", "friend@x.com"], ["Subject", "dinner?"], ["Message-ID", "<c@x>"]], body: "hi" },
     };
@@ -143,18 +145,20 @@ describe("reading replies from the Gmail inbox", () => {
       calls.push(`${init?.method ?? "GET"} ${url}`);
       const json = (v: unknown) => new Response(JSON.stringify(v));
       if (url.startsWith("https://oauth2.googleapis.com/token")) return json({ access_token: "t" });
-      if (url.includes("/messages?")) return json({ messages: [{ id: "c" }, { id: "b" }, { id: "a" }] });
+      if (url.includes("/messages?")) return json({ messages: [{ id: "d" }, { id: "c" }, { id: "b" }, { id: "a" }] });
       const id = /messages\/(\w+)/.exec(url)![1];
       if (url.endsWith("/modify")) return json({});
       const m = msgs[id];
       return json({ id, internalDate: String(+d.clock.now()), payload: { mimeType: "text/plain", headers: m.headers.map(([name, value]) => ({ name, value })), body: { data: b64(m.body) } } });
     }) as unknown as typeof fetch;
     const res = await pollGmailInbox(d, { GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s", GOOGLE_REFRESH_TOKEN: "r" }, f);
-    expect(res).toEqual({ scanned: 3, processed: 2, errors: 0 });
+    expect(res).toEqual({ scanned: 4, processed: 2, errors: 0 });
     expect((await d.store.getGuest(guests[0].id))!.state).toBe("YES");
     expect((await d.store.getGuest(guests[1].id))!.state).toBe("NO");
-    expect(calls.filter((c) => c.includes("messages/c?format=full") || c.includes("messages/c/modify"))).toEqual([]);
+    expect(calls.filter((c) => /messages\/[cd](\?format=full|\/modify)/.test(c))).toEqual([]);
     expect(calls.filter((c) => c.endsWith("/modify"))).toHaveLength(2);
+    // The next tick sees the same (now read) messages again: nothing is processed or acknowledged twice.
+    expect(await pollGmailInbox(d, { GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s", GOOGLE_REFRESH_TOKEN: "r" }, f)).toEqual({ scanned: 4, processed: 0, errors: 0 });
     expect((await sentOut(d, eventId)).filter((m) => m.kind === "reply_ack")).toHaveLength(2);
   });
 

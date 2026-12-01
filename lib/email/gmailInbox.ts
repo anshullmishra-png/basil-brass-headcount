@@ -4,9 +4,9 @@ import { processInbound, TOKEN } from "../guests/processReply";
 /**
  * Reads guests' replies from the sending Gmail mailbox (no inbound domain needed).
  * Invites go out with Reply-To mailbox+rsvp-TOKEN@gmail.com, which Gmail delivers to the same inbox.
- * Each tick: list unread inbox mail, keep only messages that carry a reply token or answer one of our
- * emails (In-Reply-To / References), hand each to processInbound, then mark it read. Anything else in
- * the mailbox is never opened in full and never marked read.
+ * Each tick: list the last 2 days of inbox mail, keep only messages that carry a reply token or answer one
+ * of our emails (In-Reply-To / References) and are not stored yet, hand each to processInbound, then mark
+ * it read. Anything else in the mailbox is never opened in full and never marked read.
  * Uses the same OAuth client and refresh token as sending (scope https://mail.google.com/).
  */
 
@@ -66,7 +66,10 @@ export interface PollResult { scanned: number; processed: number; errors: number
 export async function pollGmailInbox(deps: AppDeps, env: Record<string, string | undefined> = process.env, f: Fetch = fetch): Promise<PollResult> {
   const token = await gmailAccessToken(env, f);
   const auth = { Authorization: `Bearer ${token}` };
-  const q = encodeURIComponent("in:inbox is:unread newer_than:7d -from:me");
+  // Read or unread: Gmail may mark mail as read on its own (e.g. a message to yourself). Replies already stored
+  // are skipped by Message-ID below. No "-from:me": a guest may share the host's mailbox (e.g. a self-test);
+  // our own outgoing mail never carries a token in To or an In-Reply-To of ours, so it is skipped too.
+  const q = encodeURIComponent("in:inbox newer_than:2d");
   const list = (await (await f(`${API}/messages?maxResults=50&q=${q}`, { headers: auth })).json()) as { messages?: { id: string }[] };
   const out: PollResult = { scanned: 0, processed: 0, errors: 0 };
 
@@ -74,7 +77,7 @@ export async function pollGmailInbox(deps: AppDeps, env: Record<string, string |
   for (const { id } of (list.messages ?? []).reverse()) {
     out.scanned++;
     try {
-      const meta = (await (await f(`${API}/messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To&metadataHeaders=In-Reply-To&metadataHeaders=References`, { headers: auth })).json()) as GmailMessage;
+      const meta = (await (await f(`${API}/messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To&metadataHeaders=In-Reply-To&metadataHeaders=References&metadataHeaders=Message-ID`, { headers: auth })).json()) as GmailMessage;
       const mh = headerMap(meta);
       const recipients = [...addresses(get(mh, "To")), ...addresses(get(mh, "Cc")), ...addresses(get(mh, "Delivered-To")), ...addresses(get(mh, "X-Original-To"))];
       const hasToken = recipients.some((a) => TOKEN.test(a));
@@ -84,10 +87,12 @@ export async function pollGmailInbox(deps: AppDeps, env: Record<string, string |
         if (await deps.store.findMessageByProviderId(ref)) { ours = true; inReplyTo = ref; break; }
       }
       if (!hasToken && !ours) continue; // not an RSVP reply: leave it alone
+      const messageId = get(mh, "Message-ID")?.trim() || `gmail:${id}`;
+      if (await deps.store.findMessageByProviderId(messageId)) continue; // already processed on an earlier tick
 
       const full = (await (await f(`${API}/messages/${id}?format=full`, { headers: auth })).json()) as GmailMessage;
       const h = headerMap(full);
-      h["Message-ID"] = get(h, "Message-ID") ?? `gmail:${id}`; // de-duplicates re-reads
+      h["Message-ID"] = messageId; // de-duplicates re-reads
       await processInbound(deps, {
         from: get(h, "From") ?? "", to: recipients.map((a) => a.replace(/^.*<([^>]+)>.*$/, "$1")), subject: get(h, "Subject") ?? "",
         body: bodyText(full.payload), headers: h, inReplyTo, receivedAt: full.internalDate ? new Date(Number(full.internalDate)) : deps.clock.now(),
