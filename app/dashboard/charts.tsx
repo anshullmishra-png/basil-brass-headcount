@@ -32,7 +32,7 @@ export function CapacityChart({ c, closed }: { c: Insights["capacity"]; closed: 
     ? <><b>{c.overflow} over capacity</b>: {c.seated} of {c.capacity} seats are taken and the rest go on the waitlist.</>
     : c.seated + c.waiting > c.capacity
       ? <><b>Could overflow</b>: {c.seated} seated, {c.waiting} still to reply, only {c.capacity - c.seated} seats left.</>
-      : <><b>{c.seated} of {c.capacity}</b> seats taken{closed ? "" : `, ${c.waiting} guest{c.waiting === 1 ? "" : "s"} still to reply`}, {c.free} free.</>;
+      : <><b>{c.seated} of {c.capacity}</b> seats taken{closed ? "" : `, ${c.waiting} guest${c.waiting === 1 ? "" : "s"} still to reply`}, {c.free} free.</>;
   return (
     <ChartCard title="Seats" sub={headline}
       table={<table className="t"><tbody>
