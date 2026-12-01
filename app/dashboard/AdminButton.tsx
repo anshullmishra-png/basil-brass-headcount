@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
+import { adminFetch } from "@/lib/adminFetch";
 
-/** A button that POSTs to a host-only route, asking for the host passcode on click, then reloads. */
+/** A button that POSTs to a host-only route, asking for the host passcode only if one is set, then reloads. */
 export function AdminButton({ url, label, primary = false }: { url: string; label: string; primary?: boolean }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -10,10 +11,8 @@ export function AdminButton({ url, label, primary = false }: { url: string; labe
       <button type="button" disabled={busy}
         style={{ minHeight: 44, padding: "0 16px", borderRadius: 10, font: "inherit", fontWeight: 600, cursor: "pointer", border: "1px solid #2F5D50", background: primary ? "#2F5D50" : "#fff", color: primary ? "#fff" : "#2F5D50" }}
         onClick={async () => {
-          const passcode = window.prompt("Host passcode") ?? "";
-          if (!passcode) return;
           setBusy(true);
-          const res = await fetch(url, { method: "POST", headers: { "x-admin-passcode": passcode } });
+          const res = await adminFetch(url);
           const j = await res.json().catch(() => ({}));
           setBusy(false);
           if (!res.ok) return setMsg(j.message ?? "Failed");

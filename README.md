@@ -28,13 +28,13 @@ Event hosts upload one Excel file; the app emails every guest, reads their free-
 | `FROM_EMAIL` | Sender address on all outbound email. Required for real sending; placeholder addresses (example.com) are refused. |
 | `CRON_SECRET` | Bearer token that protects `/api/tick`. |
 | `INBOUND_WEBHOOK_SECRET` | Shared secret that protects `/api/inbound`. |
-| `ADMIN_PASSCODE` | Shared passcode for the upload page and the v2 feedback routes. |
+| `ADMIN_PASSCODE` | Optional. Shared passcode for the upload page and the v2 feedback routes. **Unset = no passcode:** anyone with the link can upload a guest list, and the app will email it from `FROM_EMAIL`. |
 | `ALLOCATION_MODE` | `first_fit` (default) or `strict`. See assumption A-1. |
 
 ## Run
 
 - `npm run dev` starts the app at http://localhost:3000.
-- Upload page: `/` (requires `ADMIN_PASSCODE`).
+- Upload page: `/` (asks for `ADMIN_PASSCODE` only when one is set).
 - Event status (read-only): `/events/[id]`
 - Actuals entry (v2): `/events/[id]/actuals`
 - Rule review (v2): `/rules`

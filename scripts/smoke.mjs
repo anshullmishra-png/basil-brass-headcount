@@ -18,7 +18,8 @@ const checks = [
   ["upload refuses an empty form", "POST", "/api/upload", (r) => r.status === 400 || r.status === 401, {}, new FormData()],
   ["Postmark inbound refuses a call with no secret", "POST", "/api/inbound", (r) => r.status === 401, { "content-type": "application/json" }, "{}"],
   ["Resend inbound refuses an unsigned call", "POST", "/api/inbound/resend", (r) => r.status === 401, { "content-type": "application/json" }, "{}"],
-  ["rule suggestions need the admin passcode", "POST", "/api/rules/suggest", (r) => r.status === 401],
+  // (No unauthenticated POST to /api/rules/suggest: with no ADMIN_PASSCODE set it would really run the misread finder.)
+  ["passcode mode is reported", "GET", "/api/admin-mode", (r, t) => r.status === 200 && /"passcodeRequired":(true|false)/.test(t)],
   ["unknown page is a 404", "GET", "/definitely-not-a-page", (r) => r.status === 404],
 ];
 

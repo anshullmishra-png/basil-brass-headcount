@@ -62,9 +62,11 @@ describe("POST /api/upload", () => {
     expect((await upload(uploadReq(xlsx(), PASS + "x"))).status).toBe(401);
     expect((await upload(uploadReq(xlsx(), ""))).status).toBe(401);
   });
-  it("edge: ADMIN_PASSCODE not configured locks uploads even with an empty passcode", async () => {
+  it("edge: with no ADMIN_PASSCODE configured, uploads need no passcode", async () => {
     vi.stubEnv("ADMIN_PASSCODE", "");
-    expect((await upload(uploadReq(xlsx(), ""))).status).toBe(401);
+    const res = await upload(uploadReq(xlsx(), ""));
+    expect(res.status).toBe(200);
+    expect((await res.json()).ok).toBe(true);
   });
   it("edge: no file chosen -> 400", async () => {
     expect((await upload(uploadReq(null))).status).toBe(400);

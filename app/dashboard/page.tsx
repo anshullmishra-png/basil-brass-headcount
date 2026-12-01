@@ -160,7 +160,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               </table>
             </div>
           )}
-          <p style={{ margin: 0, padding: "12px 20px", fontSize: 13, color: C.muted, borderTop: `1px solid ${C.soft}` }}>Misreads you mark are used by <a href="/dashboard/rules">Rules &amp; learning → Find misreads</a> to suggest better reading rules. Marking one needs the host passcode.</p>
+          <p style={{ margin: 0, padding: "12px 20px", fontSize: 13, color: C.muted, borderTop: `1px solid ${C.soft}` }}>Misreads you mark are used by <a href="/dashboard/rules">Rules &amp; learning → Find misreads</a> to suggest better reading rules. Marking one needs the host passcode, if one is set.</p>
         </section>
       )}
       {selected && preview && (

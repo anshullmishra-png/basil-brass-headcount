@@ -1,11 +1,14 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type Res = { ok: boolean; errors: string[]; warnings: string[]; eventId?: string; showOnPage?: boolean; message?: string };
 
 export default function Home() {
   const [res, setRes] = useState<Res | null>(null);
   const [busy, setBusy] = useState(false);
+  // Ask for the passcode only when the server has one set (ADMIN_PASSCODE).
+  const [needCode, setNeedCode] = useState(false);
+  useEffect(() => { fetch("/api/admin-mode").then((r) => r.json()).then((j) => setNeedCode(!!j.passcodeRequired)).catch(() => setNeedCode(true)); }, []);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -25,7 +28,7 @@ export default function Home() {
       <p><a href="/dashboard">Open the dashboard</a> to see all your events.</p>
       <p><a href="/BasilBrass_Input_Template.xlsx" download>Download the input template (.xlsx)</a>: fill in the Guests and Event sheets, then upload it here.</p>
       <form onSubmit={submit} style={{ display: "grid", gap: 12 }}>
-        <label>Passcode<br /><input name="passcode" type="password" required style={{ width: "100%", padding: 8 }} /></label>
+        {needCode && <label>Passcode<br /><input name="passcode" type="password" required style={{ width: "100%", padding: 8 }} /></label>}
         <label>Excel file (.xlsx)<br /><input name="file" type="file" accept=".xlsx,.xls" required /></label>
         <button disabled={busy} style={{ padding: 10 }}>{busy ? "Uploading..." : "Upload"}</button>
       </form>
