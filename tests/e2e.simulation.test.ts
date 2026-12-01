@@ -71,6 +71,14 @@ vegetarian: 15
 gluten-free: 7
 vegan: 1
 
+VIP guests:
+- G001 (Guest 1): attending, party of 3
+- G002 (Guest 2): attending, party of 2
+- G003 (Guest 3): attending, party of 1
+- G004 (Guest 4): attending, party of 1
+- G005 (Guest 5): not attending
+- G006 (Guest 6): no reply (escalation email sent)
+
 Notes:
 - G036 (Guest 36) replied after the RSVP window closed; the reply was not counted.
 - G032 (Guest 32) is counted as not attending because their reply was still unclear after a clarification email.`;

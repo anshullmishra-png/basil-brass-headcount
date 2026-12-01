@@ -26,6 +26,21 @@ export function finalReport({ guests, allocation, lateReplies }: ReportInput): s
 
   const out = [...lines, "", `Total headcount (including plus-ones): ${total}`, "", "Dietary requirements:", ...(dietLines.length ? dietLines : ["none"])];
 
+  // VIPs get their own section; the per-guest lines above keep the exact §8 format. Written in words (not "| STATUS |")
+  // so anything that totals the per-guest lines can't count a VIP twice.
+  const vips = ordered.filter((g) => g.vip);
+  if (vips.length) {
+    out.push("", "VIP guests:");
+    for (const g of vips) {
+      const a = allocation.get(g.id)!;
+      const how = a.status === "ATTENDING" ? `attending, party of ${a.party_size}`
+        : a.status === "WAITLISTED" ? "on the waitlist (no seat)"
+        : a.status === "DECLINED" ? "not attending"
+        : "no reply (escalation email sent)";
+      out.push(`- ${g.guest_code} (${g.name}): ${how}`);
+    }
+  }
+
   const unclear = ordered.filter((g) => g.outcome_note === "unclear_after_clarification");
   if (lateReplies.length || unclear.length) {
     out.push("", "Notes:");

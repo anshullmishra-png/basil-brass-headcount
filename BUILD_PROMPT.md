@@ -159,7 +159,8 @@ gluten_free: 1
 
 - One line per guest, in the order of the uploaded sheet.
 - Count dietary needs for **attending people only** (guests and their plus-ones).
-- Below the dietary counts, add a short notes section only when it is needed: replies that came in after close, and guests counted as not attending because their reply stayed unclear.
+- When the sheet has VIPs, add a `VIP guests:` section below the dietary counts, one line per VIP in sheet order, in words (e.g. `- G001 (Neha Joshi): attending, party of 2`) so it is never mistaken for the per-guest lines above.
+- Below that, add a short notes section only when it is needed: replies that came in after close, and guests counted as not attending because their reply stayed unclear.
 
 Escalation subject: `[EV-01] ESCALATION [G004]`. Body: the VIP's name and email, a note that they were not counted, and the seats remaining.
 
