@@ -3,6 +3,8 @@ import { asGuestFilter, attentionItems, eventRow, filterCounts, GUEST_FILTERS, g
 import { isEventId } from "@/lib/ids";
 import { allocationMode } from "@/lib/allocate/allocate";
 import { finalPreview } from "@/lib/dashboard/finalPreview";
+import { eventInsights } from "@/lib/dashboard/insights";
+import { EventCharts } from "./charts";
 import { MisreadButton } from "./MisreadButton";
 import { Chip, pct, Shell, Stats, time, type Tone } from "./ui";
 
@@ -38,6 +40,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     ? finalPreview(selected, selGuests, await store.listFinalResults(selected.id), await store.listMessages({ eventId: selected.id }), allocationMode())
     : null;
   const counts = filterCounts(selGuests);
+  const insights = selected
+    ? eventInsights(selected, selGuests, await store.listFinalResults(selected.id), await store.listMessages({ eventId: selected.id }), allocationMode(), clock.now())
+    : null;
 
   const stats: [string, string, string][] = [
     ["Open right now", `${open.length}`, `event${open.length === 1 ? "" : "s"} · ${invited} guests invited`],
@@ -63,7 +68,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                     return (
                       <tr key={r.id}>
                         <td>
-                          <a href={`/dashboard?event=${r.id}#guests`} aria-current={selected?.id === r.id ? "true" : undefined} style={{ fontWeight: 700, color: "var(--ink)" }}>{r.name}</a>
+                          <a href={`/dashboard?event=${r.id}#glance`} aria-current={selected?.id === r.id ? "true" : undefined} style={{ fontWeight: 700, color: "var(--ink)" }}>{r.name}</a>
                           <div className="tiny muted">{r.code} · {r.guests} guests · <a href={`/events/${r.id}`}>event page</a></div>
                         </td>
                         <td>
@@ -98,6 +103,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </aside>
       </div>
 
+      {selected && insights && (
+        <section id="glance" aria-labelledby="glance-h" style={{ marginTop: 32, scrollMarginTop: 100 }}>
+          <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+            <h2 id="glance-h" className="h2" style={{ fontSize: 22 }}>{selected.name} <span className="tiny muted" style={{ fontWeight: 400 }}>{selected.event_code} · at a glance</span></h2>
+            <a href={`/events/${selected.id}`} className="small">Event page</a>
+          </div>
+          <EventCharts ins={insights} />
+        </section>
+      )}
       {selected && (
         <section id="guests" aria-labelledby="g-h" className="card flush" style={{ marginTop: 32 }}>
           <div className="card-head">

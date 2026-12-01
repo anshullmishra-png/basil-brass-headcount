@@ -84,7 +84,7 @@ export default function Home() {
               <div className="stack" style={{ gap: 10, marginTop: 22 }} role="status">
                 {res.ok && (
                   <div className="notice ok">
-                    <b>Event created.</b> Invites go out within a minute. <a href={`/dashboard?event=${res.eventId}#guests`}>Follow the replies on the dashboard</a> · <a href={`/events/${res.eventId}`}>event page</a>
+                    <b>Event created.</b> Invites go out within a minute. <a href={`/dashboard?event=${res.eventId}#glance`}>Follow the replies on the dashboard</a> · <a href={`/events/${res.eventId}`}>event page</a>
                   </div>
                 )}
                 {!res.ok && res.message && <div className="notice bad">{res.message}</div>}

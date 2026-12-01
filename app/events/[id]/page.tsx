@@ -1,4 +1,7 @@
 import { getDeps } from "@/lib/deps";
+import { allocationMode } from "@/lib/allocate/allocate";
+import { eventInsights } from "@/lib/dashboard/insights";
+import { EventCharts } from "../../dashboard/charts";
 import { isEventId } from "@/lib/ids";
 import { Chip, NotFound, Shell, Stats, time, type Tone } from "../../dashboard/ui";
 
@@ -15,7 +18,7 @@ const sendTone = (s: string): Tone => (s === "sent" ? "ok" : s === "failed" ? "b
 
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { store } = await getDeps();
+  const { store, clock } = await getDeps();
   // Only the event's random id (the link the host gets after upload) opens this page. The event code (EV-01) is in every
   // guest email subject, so looking events up by code would let a guest see the whole guest list.
   const event = isEventId(id) ? await store.getEvent(id) : null;
@@ -36,6 +39,8 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         ["Seats", `${seats}/${event.venue_capacity}`, event.closed_at ? "allocated at close" : "allocated when the window closes"],
         ["Emails sent", String(outbound.filter((m) => m.status === "sent").length), `${inbound.length} replies received`],
       ]} />
+
+      <EventCharts ins={eventInsights(event, guests, results, messages, allocationMode(), clock.now())} />
 
       <section aria-labelledby="g-h" className="card flush">
         <div className="card-head"><h2 id="g-h">Guests</h2></div>

@@ -281,3 +281,47 @@ details summary { cursor: pointer; min-height: 32px; color: var(--crimson); font
 .sr-skip { position: absolute; left: -9999px; top: 8px; z-index: 50; background: var(--saffron); color: var(--ink); padding: 8px 14px; border-radius: 999px; font-weight: 700; }
 .sr-skip:focus { left: 16px; }
 html, body { overflow-x: clip; }
+
+/* ---------- event charts ---------- */
+.chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 16px; margin: 0 0 32px; }
+.chart-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.chart-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--ink); }
+.chart-sub { margin: 0 0 10px; font-size: 14px; color: var(--ink-2); }
+.chart-body { flex: 1; }
+.chart-empty { margin: 8px 0; color: var(--muted); font-size: 14px; }
+.chart-table { margin-top: 10px; font-size: 13px; }
+.chart-table summary { min-height: 28px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.chart-table table.t { font-size: 13px; margin-top: 6px; }
+.chart-table table.t td { padding: 6px 10px; }
+.axis { font-size: 11px; fill: var(--muted); font-family: var(--font-body); }
+
+/* capacity: tall segmented bar (28px), 2px surface gap between parts */
+.capbar { position: relative; padding-top: 22px; }
+.capbar-track { display: flex; gap: 2px; height: 28px; background: #ece6d8; border-radius: 4px; overflow: visible; }
+.capbar-seg { height: 100%; border-radius: 4px; display: flex; align-items: center; padding-left: 8px; font-size: 13px; font-weight: 700; min-width: 3px; outline-offset: 2px; }
+.capbar-seg:hover, .capbar-seg:focus-visible { filter: brightness(1.08); }
+.capbar-marker { position: absolute; top: 0; bottom: -6px; width: 0; border-left: 2px solid var(--ink); }
+.capbar-marker span { position: absolute; top: 0; transform: translateX(-100%); padding-right: 6px; white-space: nowrap; font-size: 12px; font-weight: 700; color: var(--ink); }
+.legend { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0; margin: 14px 0 0; font-size: 13px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+/* horizontal bars: <=24px thick, square at the baseline, 4px rounded data-end, value at the tip */
+.hbars { display: grid; gap: 12px; }
+.hbar-row { display: grid; grid-template-columns: 110px 1fr; align-items: center; column-gap: 12px; row-gap: 2px; }
+.hbar-label { font-size: 14px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.hbar-lane { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hbar { height: 20px; border-radius: 0 4px 4px 0; min-width: 2px; flex: none; max-width: calc(100% - 72px); }
+.hbar:hover, .hbar:focus-visible { filter: brightness(1.12); }
+.hbar-value { font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.hbar-value small { font-weight: 400; color: var(--muted); }
+.hbar-note { grid-column: 2; font-size: 12px; color: var(--muted); }
+
+/* crosshair readout */
+.chart-tip { position: absolute; top: 4px; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 8px; padding: 6px 10px; font-size: 12px; display: grid; pointer-events: none; white-space: nowrap; }
+.chart-tip b { font-size: 14px; }
+.chart-tip span { color: #e9dcd8; }
+@media (max-width: 640px) { .hbar-row { grid-template-columns: 84px 1fr; } }
+.figs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0 0; }
+.figs div { background: #faf7f0; border-radius: 10px; padding: 10px 12px; }
+.figs dt { font-size: 12px; color: var(--muted); font-weight: 600; }
+.figs dd { margin: 2px 0 0; font-family: var(--font-condensed); font-weight: 700; font-size: 26px; line-height: 1; color: var(--ink); }
