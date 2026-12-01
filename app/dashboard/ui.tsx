@@ -7,13 +7,13 @@ export const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0)
 export type Tone = "ok" | "warn" | "bad" | "info" | "neutral";
 export const Chip = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={`chip ${tone}`}>{children}</span>;
 
-/** Page header in the big display type, plus the page body. */
+/** Compact page header (eyebrow, title, one-line intro), then the page body. */
 export function Shell({ eyebrow, title, intro, children }: { eyebrow: string; title: ReactNode; intro?: ReactNode; children: ReactNode }) {
   return (
     <main className="wrap" style={{ paddingBottom: 64 }}>
       <header className="page-head">
         <p className="eyebrow">{eyebrow}</p>
-        <h1 className="display" style={{ color: "var(--crimson)" }}>{title}</h1>
+        <h1>{title}</h1>
         {intro && <p className="muted">{intro}</p>}
       </header>
       {children}

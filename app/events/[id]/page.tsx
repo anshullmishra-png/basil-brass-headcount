@@ -10,6 +10,7 @@ const KIND: Record<string, string> = {
   waitlist: "Waitlist", final: "Final headcount", escalation: "Escalation", file_error: "File error", unmatched_notice: "Unmatched notice", send_failure: "Delivery alert",
 };
 const finalTone = (s?: string): Tone => (s === "ATTENDING" ? "ok" : s === "WAITLISTED" ? "warn" : s === "DECLINED" ? "neutral" : s === "NO_REPLY" ? "bad" : "neutral");
+const STATE_LABEL: Record<string, string> = { PENDING: "Not invited yet", INVITED: "No reply", AWAITING: "No reply", YES: "Coming", NO: "Not coming", UNCLEAR: "Unclear", CLARIFY_SENT: "Asked to clarify", OPT_OUT: "Opted out" };
 const sendTone = (s: string): Tone => (s === "sent" ? "ok" : s === "failed" ? "bad" : "warn");
 
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
@@ -32,7 +33,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
       <Stats label="Event summary" items={[
         ["Guests", String(guests.length), `${guests.filter((g) => g.vip).length} VIP`],
         ["Replied", String(replied), `of ${guests.length} guests`],
-        ["Seats", event.closed_at ? `${seats}/${event.venue_capacity}` : `–/${event.venue_capacity}`, event.closed_at ? "allocated at close" : "allocated when the window closes"],
+        ["Seats", `${seats}/${event.venue_capacity}`, event.closed_at ? "allocated at close" : "allocated when the window closes"],
         ["Emails sent", String(outbound.filter((m) => m.status === "sent").length), `${inbound.length} replies received`],
       ]} />
 
@@ -47,7 +48,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
                 return (
                   <tr key={g.id}>
                     <td><b>{g.name}</b> {g.vip && <span className="chip vip">VIP</span>}<div className="tiny muted">{g.guest_code}</div></td>
-                    <td><Chip tone={g.state === "YES" ? "ok" : g.state === "OPT_OUT" ? "bad" : g.state === "UNCLEAR" || g.state === "CLARIFY_SENT" ? "warn" : "neutral"}>{g.state}</Chip>{g.do_not_contact && <div className="tiny muted" style={{ marginTop: 4 }}>no more emails</div>}</td>
+                    <td><Chip tone={g.state === "YES" ? "ok" : g.state === "OPT_OUT" ? "bad" : g.state === "UNCLEAR" || g.state === "CLARIFY_SENT" ? "warn" : "neutral"}>{STATE_LABEL[g.state] ?? g.state}</Chip>{g.do_not_contact && <div className="tiny muted" style={{ marginTop: 4 }}>no more emails</div>}</td>
                     <td className="num">{g.plus_ones}</td>
                     <td className="num">{g.reminders_sent}</td>
                     <td>{r ? <Chip tone={finalTone(r.status)}>{r.status}</Chip> : <span className="muted">–</span>}</td>

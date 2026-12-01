@@ -75,7 +75,7 @@ export default function Home() {
                 </label>
               )}
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <span className="script" style={{ fontSize: 30 }}>¡vamos!</span>
+                <span className="small muted">Invites go out within a minute.</span>
                 <button className="btn primary big" disabled={busy}>{busy ? "Uploading…" : "Upload & send invites"}</button>
               </div>
             </form>

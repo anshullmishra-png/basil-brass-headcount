@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Archivo, Barlow_Condensed, Caveat, Source_Sans_3 } from "next/font/google";
+import { Archivo, Barlow_Condensed, Source_Sans_3 } from "next/font/google";
 import { getDeps } from "@/lib/deps";
 import { Nav } from "./Nav";
 import "./globals.css";
@@ -7,7 +7,6 @@ import "./globals.css";
 const display = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--ff-display", display: "swap" });
 const condensed = Barlow_Condensed({ subsets: ["latin"], weight: ["700", "800"], variable: "--ff-condensed", display: "swap" });
 const body = Source_Sans_3({ subsets: ["latin"], variable: "--ff-body", display: "swap" });
-const script = Caveat({ subsets: ["latin"], weight: ["700"], variable: "--ff-script", display: "swap" });
 
 // Rendered per request so the "events taking replies" chip is always current.
 export const dynamic = "force-dynamic";
@@ -27,7 +26,7 @@ async function openEvents(): Promise<number | null> {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const open = await openEvents();
   return (
-    <html lang="en" className={`${display.variable} ${condensed.variable} ${body.variable} ${script.variable}`}>
+    <html lang="en" className={`${display.variable} ${condensed.variable} ${body.variable}`}>
       <body>
         <a href="#main" className="sr-skip">Skip to content</a>
         <header className="topbar">

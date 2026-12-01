@@ -87,7 +87,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
         <aside aria-labelledby="att-h" className="side stack" style={{ gap: 12 }}>
           <h2 id="att-h" className="h2">Needs your attention</h2>
-          {attention.length === 0 && <div className="card"><span className="script" style={{ fontSize: 26 }}>todo bien</span><p className="small muted" style={{ margin: "4px 0 0" }}>Nothing needs you right now.</p></div>}
+          {attention.length === 0 && <div className="card"><b>All clear.</b><p className="small muted" style={{ margin: "4px 0 0" }}>No escalations, delivery problems or unknown replies.</p></div>}
           {attention.map((a, i) => (
             <article key={i} className="card">
               <Chip tone={ATT[a.kind].tone}>{ATT[a.kind].label} · {a.code}</Chip>
@@ -101,7 +101,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {selected && (
         <section id="guests" aria-labelledby="g-h" className="card flush" style={{ marginTop: 32 }}>
           <div className="card-head">
-            <h2 id="g-h">Guests · {selected.name} <span className="tiny muted" style={{ fontFamily: "var(--font-body)", textTransform: "none" }}>{selected.event_code}</span></h2>
+            <h2 id="g-h">Guests · {selected.name} <span className="tiny muted" style={{ fontWeight: 400 }}>{selected.event_code}</span></h2>
             <nav aria-label="Filter guests" className="filters">
               {GUEST_FILTERS.map((f) => (
                 <a key={f.id} href={`/dashboard?event=${selected.id}&show=${f.id}#guests`} aria-current={f.id === filter ? "true" : undefined}>{f.label} <span className="num">{counts[f.id]}</span></a>

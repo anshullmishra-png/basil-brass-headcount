@@ -50,7 +50,7 @@ export default async function RulesAndLearning() {
   ];
 
   return (
-    <Shell eyebrow="Dashboard" title={<>Rules &amp;<br />learning</>}
+    <Shell eyebrow="Dashboard" title="Rules & learning"
       intro="How the reader learns: you mark replies it misread → “Find misreads” suggests a rule → nothing changes until you approve it → new events use the latest approved rule.">
       <Stats items={stats} label="Learning summary" />
 
