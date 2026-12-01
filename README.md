@@ -17,7 +17,9 @@ Event hosts upload one Excel file; the app emails every guest, reads their free-
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-side Supabase key for all state reads and writes. Keep it secret. |
 | `OPENROUTER_API_KEY` | Key for the OpenRouter API, which serves both LLM calls by default. |
 | `LLM_BASE_URL` | Optional. Any OpenAI-compatible API. For Gemini directly: `https://generativelanguage.googleapis.com/v1beta/openai`. Blank means OpenRouter. |
-| `LLM_API_KEY` | Optional. Key for `LLM_BASE_URL`, such as a Gemini API key. Blank means `OPENROUTER_API_KEY`. With Gemini, also set `LLM_MODEL=gemini-2.5-flash` and `MISREAD_MODEL=gemini-2.5-pro`. |
+| `LLM_API_KEY` | Optional. Key for `LLM_BASE_URL`, such as a Gemini API key. Blank means `OPENROUTER_API_KEY`. With Gemini, also set `LLM_MODEL=gemini-3.5-flash`, `LLM_REASONING_EFFORT=none` and `MISREAD_MODEL=gemini-3.1-pro-preview` (Gemini 2.5 models are closed to new users). |
+| `LLM_REASONING_EFFORT` | Optional. Sent as `reasoning_effort`; `none` keeps Gemini 3.x replies to about 2 s. |
+| `LLM_TIMEOUT_MS` | Optional. Per-call timeout for the reply reader, default 45000. A timeout or server error is retried once. |
 | `LLM_MODEL` | Model for the reply reader. Default `google/gemini-2.5-flash`. |
 | `MISREAD_MODEL` | Model for the v2 misread finder. Default `anthropic/claude-sonnet-4.5`. |
 | `EMAIL_PROVIDER` | `smtp` (Gmail), `resend` or `postmark` for real email; `fake` for local dev and tests. Unset defaults to `fake`. |

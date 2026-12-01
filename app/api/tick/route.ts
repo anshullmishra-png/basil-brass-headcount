@@ -5,6 +5,8 @@ import { gmailInboxConfigured, pollGmailInbox, type PollResult } from "@/lib/ema
 import { tick } from "@/lib/scheduler/tick";
 
 export const dynamic = "force-dynamic";
+// Reading several replies with the AI can take a while; allow up to 5 minutes per call.
+export const maxDuration = 300;
 
 async function handle(req: Request) {
   const secret = process.env.CRON_SECRET ?? "";
