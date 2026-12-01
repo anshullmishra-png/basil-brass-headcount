@@ -32,7 +32,7 @@ export function CapacityChart({ c, closed }: { c: Insights["capacity"]; closed: 
     ? <><b>{c.overflow} over capacity</b>: {c.seated} of {c.capacity} seats are taken and the rest go on the waitlist.</>
     : c.seated + c.waiting > c.capacity
       ? <><b>Could overflow</b>: {c.seated} seated, {c.waiting} still to reply, only {c.capacity - c.seated} seats left.</>
-      : <><b>{c.seated} of {c.capacity}</b> seats taken{closed ? "" : `, ${c.waiting} guests still to reply`}, {c.free} free.</>;
+      : <><b>{c.seated} of {c.capacity}</b> seats taken{closed ? "" : `, ${c.waiting} guest{c.waiting === 1 ? "" : "s"} still to reply`}, {c.free} free.</>;
   return (
     <ChartCard title="Seats" sub={headline}
       table={<table className="t"><tbody>
@@ -75,7 +75,7 @@ export function FunnelChart({ f }: { f: Insights["funnel"] }) {
   ];
   const max = Math.max(f.invited, 1);
   return (
-    <ChartCard title="RSVP funnel" sub={<><b>{pct(f.replied, f.invited)}%</b> of invited guests have replied; <b>{f.coming}</b> are coming.</>}
+    <ChartCard title="RSVP funnel" sub={<><b>{pct(f.replied, f.invited)}%</b> of invited guests have replied; <b>{f.coming}</b> {f.coming === 1 ? "is" : "are"} coming.</>}
       table={<table className="t"><tbody>{steps.map((s) => <tr key={s.label}><td>{s.label}</td><td className="num">{s.value}</td><td className="tiny muted">{s.note}</td></tr>)}</tbody></table>}>
       <div className="hbars">
         {steps.map((s) => (

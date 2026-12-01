@@ -37,7 +37,7 @@ export function ReplyTimeline({ start, end, now, total, closed, points, reminder
   return (
     <section className="card chart-card">
       <h3 className="chart-title">Replies over time</h3>
-      <p className="chart-sub"><b>{replied} of {total}</b> guests replied {closed ? "before the window closed" : `so far, ${Math.max(0, Math.round((end - now) / 60000))} min left`}. Reminders go to guests who haven&apos;t replied.</p>
+      <p className="chart-sub"><b>{replied} of {total}</b> guest{total === 1 ? "" : "s"} replied {closed ? "before the window closed" : `so far, ${Math.max(0, Math.round((end - now) / 60000))} min left`}. Reminders go to guests who haven&apos;t replied.</p>
       <div className="chart-body" style={{ position: "relative" }}>
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} width="100%" role="img" tabIndex={0}
           aria-label={`Replies over time: ${replied} of ${total} guests replied between ${clock(start)} and ${clock(now)}.`}
