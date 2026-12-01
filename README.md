@@ -1,107 +1,274 @@
 # Basil & Brass Headcount
 
-Event hosts upload one Excel file; the app emails every guest, reads their free-text replies, and sends the host a final headcount at window close. **The AI reads, the code decides.** The LLM only turns one reply into structured fields. Counting, capacity, seat order, waitlists and do-not-contact rules are plain, tested TypeScript.
+**An AI RSVP agent for event hosts.** Upload one Excel guest list; the app emails every guest, reads their free-text replies with an LLM, answers each one, chases the silent ones, and sends the host a final, capacity-safe headcount when the RSVP window closes.
 
-## Setup
+> **The AI reads, the code decides.** The model only turns one email into structured fields. Counting, seating, capacity, waitlists and who may be emailed are plain, tested TypeScript.
 
-1. `npm install`
-2. `cp .env.example .env.local` and fill in the values (see the table below).
-3. Supabase: run `supabase/migrations/0001_init.sql` in the SQL editor (or via the Supabase CLI) to create the initial schema.
-4. For local development, leave `EMAIL_PROVIDER=fake`. The app then uses an in-memory store and a fake email provider, so no database or mail account is needed. State lasts only for the life of the dev server process.
+**Live app:** https://basil-brass-headcount-ivory.vercel.app · **Stack:** Next.js 15 · TypeScript · Neon Postgres · Gemini · Gmail API · Vercel · **332 automated tests**
 
-## Environment variables
+![Upload page](docs/screenshots/upload.jpg)
 
-| Variable | Meaning |
+---
+
+## Contents
+
+- [The problem](#the-problem)
+- [What it does](#what-it-does)
+- [Key product decisions](#key-product-decisions)
+- [Features](#features)
+- [Dashboard and analytics](#dashboard-and-analytics)
+- [Quality and evaluation](#quality-and-evaluation)
+- [Metrics to track](#metrics-to-track)
+- [Architecture](#architecture)
+- [Run it locally](#run-it-locally)
+- [Deploy](#deploy)
+- [Configuration](#configuration)
+- [Testing](#testing)
+- [Assumptions and trade-offs](#assumptions-and-trade-offs)
+- [Roadmap](#roadmap)
+- [Documentation](#documentation)
+
+---
+
+## The problem
+
+Basil & Brass runs hosted dinners. The headcount was wrong for **about one event in three**, and each miss cost **₹40–60k** in over-ordered catering (see [`docs/requirements.md`](docs/requirements.md)). The causes were mundane:
+
+- Replies arrive as free text ("me + 2, one's Jain"), spread across inboxes, and get tallied by hand.
+- Nobody chases the guests who don't reply.
+- Plus-ones and dietary needs get lost between the reply and the kitchen.
+- When too many people say yes, there's no fair, consistent rule for who gets a seat.
+
+**Users:** the **host** (uploads the list, gets the final count, decides on VIP follow-ups) and the **guests** (email only, no app, no login).
+
+**Goal:** a correct headcount in the host's inbox within two hours of upload, with zero manual tallying.
+
+## What it does
+
+```mermaid
+flowchart LR
+    A[Host uploads<br/>Excel sheet] --> B[Validate every row<br/>all errors at once]
+    B -->|valid| C[Email each guest<br/>personal invite]
+    B -->|invalid| X[Host gets one email<br/>listing every problem]
+    C --> D[Guest replies<br/>in plain English or Hinglish]
+    D --> E[Gmail inbox read<br/>every minute]
+    E --> F[LLM reads the reply<br/>yes/no · plus-ones · dietary · opt-out]
+    F --> G{Clear?}
+    G -->|yes / no| H[Reply acknowledged]
+    G -->|unclear| I[One clarifying question]
+    C -.no reply.-> R[Up to 2 reminders]
+    H --> J[Window closes]
+    I --> J
+    R --> J
+    J --> K[Code allocates seats<br/>VIPs first, then reply order]
+    K --> L[Table confirmations<br/>and waitlist emails]
+    K --> M[Final headcount<br/>to the host]
+    K --> N[Escalation for each<br/>silent VIP]
+```
+
+1. **Upload.** The host uploads `Guests` + `Event` sheets ([template](public/BasilBrass_Input_Template.xlsx)). Every error in the file is reported at once; nothing is sent until the file is valid.
+2. **Invite.** Each guest gets a personal email whose Reply-To carries a private token, so every reply is matched to the right guest.
+3. **Read.** Every minute the app reads new replies from the host's Gmail. An LLM turns each reply into `attendance`, `plus_ones`, `dietary`, `plus_one_dietary`, `opt_out`, with a confidence score and the phrase it relied on.
+4. **Answer.** Every reply gets a reply: a confirmation of what was understood, one clarifying question if it was unclear, or a polite note if it came too late.
+5. **Chase.** Guests who haven't replied get up to two reminders.
+6. **Close.** At the deadline, deterministic code seats guests (VIPs first, then in reply order) without ever exceeding capacity, emails confirmations and waitlist notices, escalates silent VIPs to the host, and sends the host the final headcount with dietary totals.
+
+## Key product decisions
+
+| Decision | Why | Trade-off accepted |
+|---|---|---|
+| **AI reads, code decides** | LLMs are good at messy language and bad at arithmetic and rules. Keeping seating, capacity and contact rules in plain code makes them testable, auditable and impossible to "hallucinate". | More engineering up front than "ask the model for the headcount". |
+| **When unsure, ask, don't guess** | A wrong "yes" costs a plate; a wrong "no" costs a guest. Low confidence (< 0.7) or hedge words ("maybe", "probably") become *unclear* and trigger exactly one clarification. Still unclear → counted as not attending, and the host is told why. | Slightly more email for genuinely ambiguous guests. |
+| **Every reply gets an answer** | Guests trust a system that confirms what it heard ("2 people, vegetarian noted"). It also lets a guest catch a misread themselves. | One extra email per reply. Explicit opt-outs get nothing. |
+| **VIPs are seated first and never silently dropped** | The host cares most about a handful of people. A VIP who hasn't replied by the close triggers a separate escalation email, and the final report lists every VIP's outcome. | A late VIP can push a non-VIP to the waitlist, by design. |
+| **Human-in-the-loop learning** | The host marks replies the AI misread; a stronger model proposes rule changes; **nothing changes until the host approves**. New events use the latest approved rules. | Slower than auto-tuning, but no silent drift. |
+| **Gmail instead of an inbound email domain** | Replies come back to the host's own Gmail as `you+rsvp-<token>@gmail.com`, so a host needs no domain, DNS or email vendor. | Gmail's sending limit (~500/day) caps event size; a provider like Resend is supported for larger events. |
+| **Fail safe on AI errors** | A failed or slow AI call is retried once before a reply is treated as unclear, so an API hiccup never sends a guest a confusing "we didn't understand" email. | Up to ~90 s extra latency in the rare retry case. |
+| **Demo mode** | Events coded `DEMO-…` behave exactly like real ones but never deliver email, so the product can be shown with realistic data safely. | Codes starting with `DEMO-` are reserved. |
+
+## Features
+
+**Guest communication**
+- Personal invites, up to two reminders to non-repliers only, one clarification for unclear replies
+- An acknowledgement for every reply, table confirmations and waitlist notices at close
+- Opt-outs ("stop emailing me") are honoured immediately and permanently
+- Replies understood in English and Hinglish ("Haan, main aur mera beta aayenge")
+- Duplicate-safe: every email has an idempotency key, so retries and overlapping runs never double-send
+
+**Host experience**
+- One-file upload with drag-and-drop, row-level validation and a downloadable template
+- Final headcount email in an exact, machine-readable format, plus dietary totals, a VIP section and notes on late or unclear replies
+- Escalation email for each VIP who stayed silent
+- Delivery alerts if an email keeps failing; failed sends retry automatically
+
+**Dashboard** ([details below](#dashboard-and-analytics))
+- All events with reply progress, seats and attention items
+- Per-event charts: seats vs capacity, RSVP funnel, replies over time, dietary needs
+- Guest list with filters, VIP badges and "what the AI understood" for every reply
+- Rules & learning: misreads, suggested rule changes, approval history, headcount vs actual attendance
+
+**Reliability and safety**
+- Scheduler is idempotent: running it twice in the same minute sends nothing new
+- Real sending refuses placeholder addresses; reply text is treated strictly as data, never as instructions to the model
+- Optional host passcode for uploads and rule approvals
+
+## Dashboard and analytics
+
+![Events dashboard](docs/screenshots/dashboard.jpg)
+
+Opening an event shows four charts, each built to answer one question the host actually asks:
+
+| Chart | Question it answers |
 |---|---|
-| `SUPABASE_URL` | Supabase project URL (used when `EMAIL_PROVIDER` is not `fake`). |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-side Supabase key for all state reads and writes. Keep it secret. |
-| `OPENROUTER_API_KEY` | Key for the OpenRouter API, which serves both LLM calls by default. |
-| `LLM_BASE_URL` | Optional. Any OpenAI-compatible API. For Gemini directly: `https://generativelanguage.googleapis.com/v1beta/openai`. Blank means OpenRouter. |
-| `LLM_API_KEY` | Optional. Key for `LLM_BASE_URL`, such as a Gemini API key. Blank means `OPENROUTER_API_KEY`. With Gemini, also set `LLM_MODEL=gemini-3.5-flash`, `LLM_REASONING_EFFORT=none` and `MISREAD_MODEL=gemini-3.1-pro-preview` (Gemini 2.5 models are closed to new users). |
-| `LLM_REASONING_EFFORT` | Optional. Sent as `reasoning_effort`; `none` keeps Gemini 3.x replies to about 2 s. |
-| `LLM_TIMEOUT_MS` | Optional. Per-call timeout for the reply reader, default 45000. A timeout or server error is retried once. |
-| `LLM_MODEL` | Model for the reply reader. Default `google/gemini-2.5-flash`. |
-| `MISREAD_MODEL` | Model for the v2 misread finder. Default `anthropic/claude-sonnet-4.5`. |
-| `EMAIL_PROVIDER` | `smtp` (Gmail), `resend` or `postmark` for real email; `fake` for local dev and tests. Unset defaults to `fake`. |
-| `POSTMARK_TOKEN` | Postmark server token for outbound sends. Used when `EMAIL_PROVIDER=postmark`. |
-| `INBOUND_DOMAIN` | Optional. Domain for Reply-To addresses, `rsvp+{token}@INBOUND_DOMAIN`, received by Resend or Postmark. **Leave empty with Gmail:** replies then come back to the sending mailbox as `you+rsvp-{token}@gmail.com` and are read from the inbox each tick. |
-| `FROM_EMAIL` | Sender address on all outbound email. Required for real sending; placeholder addresses (example.com) are refused. |
-| `CRON_SECRET` | Bearer token that protects `/api/tick`. |
-| `INBOUND_WEBHOOK_SECRET` | Shared secret that protects `/api/inbound`. |
-| `ADMIN_PASSCODE` | Optional. Shared passcode for the upload page and the v2 feedback routes. **Unset = no passcode:** anyone with the link can upload a guest list, and the app will email it from `FROM_EMAIL`. |
-| `ALLOCATION_MODE` | `first_fit` (default) or `strict`. See assumption A-1. |
+| **Seats**: segmented bar against a capacity marker | *Are we going to overbook?* Seated, still waiting, over capacity and free, if the window closed right now. |
+| **RSVP funnel**: invited → replied → coming → seated | *Where are people dropping off?* |
+| **Replies over time**: with reminder and close markers | *Are the reminders working, and is it worth waiting?* Hover for a readout. |
+| **Dietary needs**: seated people only, plus-ones included | *What does the kitchen need?* |
 
-## Run
+![Event charts](docs/screenshots/event-charts.jpg)
 
-- `npm run dev` starts the app at http://localhost:3000.
-- Upload page: `/` (asks for `ADMIN_PASSCODE` only when one is set).
-- Event status (read-only): `/events/[id]`
-- Actuals entry (v2): `/events/[id]/actuals`
-- Rule review (v2): `/rules`
+The charts are server-rendered SVG/HTML with no chart library. Their colours were checked with a colour-blindness validator, and every chart has a "Show as table" view and keyboard support.
 
-## Scheduler
+## Quality and evaluation
 
-`POST`/`GET /api/tick` runs the invites, reminders and window close. It must be called every minute. Every call is idempotent, so a duplicate call sends nothing new.
+| What | How | Result |
+|---|---|---|
+| Business rules | 332 automated tests: unit, integration, acceptance (one per hard rule), end-to-end simulation of a 60-guest event, exploratory runs over random event histories | All passing |
+| AI reply reader | Labelled set of 36 real-world style replies (`tests/fixtures/replies.json`): plus-ones, dietary needs, Hinglish, quoted threads, signatures, opt-outs | `gemini-3.5-flash`: **36/36 correct**, ~2 s per reply. Release gate: ≥ 95% |
+| Model choice | Compared Gemini models on the same set | `gemini-3.8-flash` was equally accurate but often took 30+ s per reply, so the faster model was chosen |
+| Live system | 11 post-deploy smoke checks, plus a full end-to-end run through real Gmail (invite → reply → AI reading → acknowledgement → table confirmation → final headcount) | Passing |
 
-- **Vercel:** `vercel.json` already defines a cron that calls `/api/tick` every minute (`* * * * *`). Vercel sends `Authorization: Bearer $CRON_SECRET`. Per-minute cron requires a Vercel Pro plan.
-- **Supabase:** alternatively, schedule `pg_cron` with `pg_net` to call `/api/tick` every minute with the header `Authorization: Bearer <CRON_SECRET>`.
+## Metrics to track
 
-## Inbound email
+| Metric | Why it matters | Where |
+|---|---|---|
+| **Headcount error** (final count vs who actually came) | The north-star metric: the original problem | Built in: enter actuals after the event, see *Rules & learning → Headcount vs who came* |
+| **Reply rate** before close | Unanswered guests are the biggest source of error | Built in: dashboard and funnel |
+| **Reminder lift** | Replies in the window after each reminder | Built in: replies-over-time chart |
+| **Clarification rate** | How often the AI wasn't sure; too high means the invite wording or rules need work | Built in: Rules & learning |
+| **Misread rate** | Replies the host marked as wrong; drives the learning loop | Built in: Rules & learning |
+| Cost per event | LLM and email cost per guest | To add: token usage logging |
 
-**Gmail (no domain needed).** With `EMAIL_PROVIDER=smtp`, the Google OAuth variables set and `INBOUND_DOMAIN` empty, invites set `Reply-To: you+rsvp-{token}@gmail.com`. Each `/api/tick` call reads unread inbox mail through the Gmail API (enable the Gmail API in the Google Cloud project), processes only messages that carry a reply token or answer one of the app's emails, and marks those read. Other mail is not opened or changed.
+## Architecture
 
-**Every reply gets an answer.** A yes is acknowledged with the party size and dietary needs, a no with a short thank-you, an unclear reply with the single clarification, a second unclear reply as not attending, and a late reply as too late. Seated guests get a table confirmation at close; waitlisted guests get the waitlist email. Opted-out guests get nothing.
+```
+app/                    Next.js pages + API routes
+  page.tsx              upload
+  dashboard/            events, charts, rules & learning
+  events/[id]/          event page, actual attendance
+  api/tick              every-minute scheduler (cron)
+  api/upload            Excel ingest
+  api/inbound*          Postmark / Resend webhooks (optional)
+  api/demo              creates DEMO-… events
+lib/
+  roster/               Excel parsing and validation
+  reader/               LLM reply reader: prompt, schema, OpenAI-compatible client
+  allocate/             seat allocation (pure)
+  guests/               applying a reading to a guest (pure) + inbound processing
+  scheduler/ close/     invites, reminders, close
+  email/                templates, send guard, Gmail SMTP + inbox reader, Resend, Postmark
+  report/               final headcount report (pure)
+  dashboard/            numbers behind the dashboard and charts (pure)
+  feedback/             misread finder, accuracy report
+  store/                Postgres (Neon), Supabase and in-memory stores
+supabase/migrations/    database schema
+tests/                  unit → acceptance → e2e → exploratory
+```
 
-**Postmark / Resend:**
+**Runtime:** Vercel (Next.js) · Neon Postgres · Gmail (OAuth) for sending and reading replies · Gemini through its OpenAI-compatible API · cron-job.org calling `/api/tick` every minute.
 
-1. In Postmark, set the inbound webhook URL to `https://<your-host>/api/inbound?secret=$INBOUND_WEBHOOK_SECRET`.
-2. Outbound invites set `Reply-To: rsvp+{guest_token}@INBOUND_DOMAIN`, so each reply is matched to its guest. Replies with no matching token are stored as unmatched and the host is told. Auto-replies are ignored.
+**Models**
 
-## Tests
+| Job | Default | Why |
+|---|---|---|
+| Reply reader (every reply) | `gemini-3.5-flash`, reasoning off | High volume; it only fills a small JSON schema. Accurate and ~2 s per reply. |
+| Misread finder (rare) | `gemini-3.1-pro-preview` | Low volume, reasoning-heavy. It only *suggests* rule changes; the host approves. |
 
-- `npm test` runs the full offline suite (Vitest). Live LLM tests are excluded.
-- `npm run test:reader` runs the reply-reader accuracy check against the live model. It needs `OPENROUTER_API_KEY`. **Gate: at least 95%** on the fixture set in `tests/fixtures/replies.json`.
-- `npm run typecheck` runs the TypeScript check.
+The model client speaks the OpenAI-compatible API, so OpenRouter, Gemini or any compatible provider can be swapped in with environment variables. Any model change must re-pass `npm run test:reader`.
 
-## Simulation
+## Run it locally
 
-`npm run simulate` runs `scripts/simulate-event.ts`: a 60-guest event (EV-07) over a fake clock, with scripted replies, an in-memory store and fake email. It needs no network and asserts on every email sent. It covers capacity overflow, a silent VIP, a "maybe" that becomes a yes, a "maybe" that stays unclear, and an opt-out.
+```bash
+npm install
+cp .env.example .env.local     # leave EMAIL_PROVIDER=fake
+npm run dev                    # http://localhost:3000
+```
 
-## Models
+With `EMAIL_PROVIDER=fake` and no `DATABASE_URL`, the app uses an in-memory store and a fake mailbox: no database, email account or API key needed. Try `npm run simulate` to run a whole 60-guest event on a fake clock in seconds.
 
-| Job | Env var | Default | Why this model |
-|---|---|---|---|
-| Reply reader (every reply) | `LLM_MODEL` | `google/gemini-2.5-flash` | High volume and low cost. It only has to return a small JSON object. |
-| Misread finder (v2, rare) | `MISREAD_MODEL` | `anthropic/claude-sonnet-4.5` | Low volume, reasoning-heavy work. It only suggests changes, and the host approves them. |
+## Deploy
 
-Changing `LLM_MODEL` requires re-running `npm run test:reader`.
+1. **Database:** create a Neon (or any Postgres) database, set `DATABASE_URL`, and run `npm run migrate` to apply `supabase/migrations/*.sql`.
+2. **Gmail sending and replies:**
+   1. In Google Cloud, create an OAuth client of type **Desktop app**, enable the **Gmail API**, and publish the consent screen.
+   2. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `SMTP_USER` in `.env.local`.
+   3. Run `node --env-file=.env.local scripts/google-oauth.mjs` and approve access; it saves `GOOGLE_REFRESH_TOKEN`.
+   4. Set `EMAIL_PROVIDER=smtp` and `FROM_EMAIL`, and leave `INBOUND_DOMAIN` empty.
+3. **AI:** set `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_REASONING_EFFORT` and `MISREAD_MODEL` (see [Configuration](#configuration)).
+4. **Host:** deploy to Vercel with these variables.
+5. **Scheduler:** call `POST /api/tick` every minute with `Authorization: Bearer $CRON_SECRET`. cron-job.org works on Vercel's free plan (Vercel's own per-minute cron needs a Pro plan).
+6. **Demo data (optional):** `POST /api/demo` with the same bearer token creates three `DEMO-` events that never send email. Remove them with `delete from events where event_code like 'DEMO-%'`.
+
+## Configuration
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Postgres connection string (Neon). Without it, the in-memory store is used. |
+| `EMAIL_PROVIDER` | `smtp` (Gmail), `resend`, `postmark` or `fake` (default, for local dev and tests). |
+| `FROM_EMAIL`, `SMTP_USER` | Sending Gmail address. Placeholder addresses are refused. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | Gmail OAuth, for sending and for reading replies. |
+| `INBOUND_DOMAIN` | Leave empty with Gmail: replies come back as `you+rsvp-<token>@gmail.com`. Set it only with Resend or Postmark inbound. |
+| `LLM_BASE_URL`, `LLM_API_KEY` | Any OpenAI-compatible API. Gemini: `https://generativelanguage.googleapis.com/v1beta/openai`. Blank = OpenRouter with `OPENROUTER_API_KEY`. |
+| `LLM_MODEL`, `MISREAD_MODEL` | Reader and misread-finder models (see [Models](#architecture)). |
+| `LLM_REASONING_EFFORT` | `none` keeps Gemini 3.x replies to about 2 s. |
+| `LLM_TIMEOUT_MS` | Reader timeout per call, default 45000; a timeout or server error is retried once. |
+| `CRON_SECRET` | Bearer token for `/api/tick` and `/api/demo`. |
+| `ADMIN_PASSCODE` | Optional host passcode for uploads and rule approvals. Unset = no passcode. |
+| `ALLOCATION_MODE` | `first_fit` (default) or `strict`; see assumption A-1. |
+| `INBOUND_WEBHOOK_SECRET`, `RESEND_*`, `POSTMARK_TOKEN` | Only for the optional Resend or Postmark integrations. |
+
+See [`.env.example`](.env.example) for the full list.
+
+## Testing
+
+| Command | What it runs |
+|---|---|
+| `npm test` | The full offline suite (332 tests, no network) |
+| `npm run test:acceptance` | One Given/When/Then test per business rule (HR-1 … HR-12) |
+| `npm run test:explore` | 1,000 random event histories, checking that no hard rule ever breaks |
+| `npm run test:reader` | Live AI accuracy on the labelled reply set; gate ≥ 95% |
+| `npm run simulate` | A 60-guest event end to end on a fake clock |
+| `npm run smoke:live -- <url>` | 11 safe post-deploy checks against a running app |
+| `npm run typecheck` | TypeScript |
+
+Test plans, test cases and 30+ sample Excel sheets (valid and broken) are in [`docs/testing/`](docs/testing).
+
+## Assumptions and trade-offs
+
+- **A-1 First-fit seating.** Guests are seated VIPs first, then in reply order. A smaller party later in the list may take seats a larger party couldn't fit. `ALLOCATION_MODE=strict` stops at the first party that doesn't fit instead.
+- **A-2 Still unclear after one clarification = not attending**, and the host is told why in the report.
+- **A-3** Re-uploading an existing event code is rejected.
+- **A-4** The latest reply wins: a later "yes" after a "no" counts. An explicit opt-out is permanent.
+- **A-5** An opt-out that also says "yes, I'll come" still counts as attending, but the guest gets no more email.
+- **A-6** The RSVP window is at most 120 minutes, so the final headcount reaches the host within two hours.
+
+## Roadmap
+
+- **Cost tracking:** log tokens and emails per event to show cost per guest.
+- **Guest self-service link:** let a guest change their answer without email, keeping the same rules.
+- **Smarter reminder timing:** learn from the replies-over-time data when reminders work best.
+- **Multi-host accounts:** one login per host instead of a shared passcode.
+- **WhatsApp channel:** the same reader and rules, over WhatsApp, where many Indian guests actually reply.
 
 ## Documentation
 
-- `docs/requirements.md`: requirements, hard rules and assumptions
-- `docs/data-model.md`: data model
-- `docs/architecture/HLD.md`: high-level design
-- `docs/architecture/LLD.md`: low-level design
-- `docs/security/threat-model.md`: threat model
-- `docs/implementation-plan.md`: implementation plan
-- `docs/decisions/ADR-0001-model-mix.md`: model mix decision
-- `docs/verification-report.md`: verification report
-
-## Assumptions to confirm with the owner
-
-Two come from the brief and need a decision first:
-
-- **A-1 First-fit allocation.** Guests are seated in order (VIPs first, then reply time), and a smaller party later in the list may take a seat that a larger party could not fill. The alternative is `strict` (stop at the first party that does not fit). Set with `ALLOCATION_MODE=first_fit|strict`. Default is `first_fit`.
-- **A-2 Still unclear after clarification is `DECLINED`.** A guest whose reply is still unclear after one clarifying email is counted as not attending and is marked do-not-contact.
-
-Then:
-
-- **A-3** Re-uploading an existing `event_id` is rejected (`Event EV-01 already exists.`).
-- **A-4** A later YES after a NO clears do-not-contact (latest reply wins). An explicit opt-out never clears it.
-- **A-5** `plus_one_dietary` holds one entry per plus-one who has that need.
-- **A-6** An opt-out with a clear "yes, I'll come" still counts as attending, but the guest gets no further email, including the waitlist email.
-
-## Pre-launch checklist
-
-- [ ] Postmark dry run with 5 test inboxes (invite, reminder, clarification, waitlist, final report and escalation all arrive, and the replies match).
-- [ ] Live reader accuracy run: `npm run test:reader` reports at least 95% with the production `LLM_MODEL`.
+| Document | Contents |
+|---|---|
+| [`docs/requirements.md`](docs/requirements.md) | Problem, users, functional requirements, hard rules |
+| [`BUILD_PROMPT.md`](BUILD_PROMPT.md) | Full product spec, including the exact report format |
+| [`docs/architecture/HLD.md`](docs/architecture/HLD.md), [`LLD.md`](docs/architecture/LLD.md) | High- and low-level design |
+| [`docs/data-model.md`](docs/data-model.md) | Data model |
+| [`docs/decisions/ADR-0001-model-mix.md`](docs/decisions/ADR-0001-model-mix.md) | Why two models |
+| [`docs/security/threat-model.md`](docs/security/threat-model.md) | Threat model, including prompt injection in replies |
+| [`docs/verification-report.md`](docs/verification-report.md) | How each hard rule is verified |
+| [`docs/testing/`](docs/testing) | Test plan, exploratory charter, test sheets |
