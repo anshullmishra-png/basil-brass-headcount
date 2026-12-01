@@ -3,7 +3,7 @@
  * Post-deploy SMOKE TEST against a running app. Sends only requests that change nothing:
  * page loads and calls with no credentials, which must be refused. Never sends a secret, never creates data, never emails.
  *
- *   node scripts/smoke.mjs https://basil-brass-headcount-nu.vercel.app
+ *   node scripts/smoke.mjs https://your-app.vercel.app
  *   node scripts/smoke.mjs http://localhost:3000
  */
 const base = (process.argv[2] ?? process.env.SMOKE_URL ?? "http://localhost:3000").replace(/\/$/, "");
