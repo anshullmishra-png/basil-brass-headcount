@@ -163,6 +163,17 @@ describe("reading replies from the Gmail inbox", () => {
   });
 
   const env = { GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s", GOOGLE_REFRESH_TOKEN: "r" };
+  it("stops starting new messages when the time budget is used up and reports the rest as deferred", async () => {
+    const f = (async (url: string) => {
+      if (url.startsWith("https://oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "t" }));
+      if (url.includes("/messages?")) return new Response(JSON.stringify({ messages: [{ id: "c" }, { id: "b" }, { id: "a" }] }));
+      return new Response(JSON.stringify({ id: "x", payload: { headers: [{ name: "To", value: "friend@x.com" }] } }));
+    }) as unknown as typeof fetch;
+    let t = 0;
+    const clock = () => (t += 10); // start=10; checks at 20 and 30 are inside the 25 ms budget, 40 is past it
+    expect(await pollGmailInbox(d, env, f, 25, clock)).toEqual({ scanned: 2, processed: 0, errors: 0, deferred: 1 });
+  });
+
   it("a rejected refresh token fails with a message that says how to fix it", async () => {
     const f = (async () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })) as unknown as typeof fetch;
     await expect(pollGmailInbox(d, env, f)).rejects.toThrow(/invalid_grant.*re-run scripts\/google-oauth\.mjs/);

@@ -73,9 +73,18 @@ export function bodyText(p: Part | undefined): string {
 const addresses = (v: string | undefined) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const ids = (v: string | undefined) => (v ?? "").match(/<[^>]+>/g) ?? [];
 
-export interface PollResult { scanned: number; processed: number; errors: number }
+/** deferred: messages left for the next tick because this pass ran out of time; only present when > 0. */
+export interface PollResult { scanned: number; processed: number; errors: number; deferred?: number }
 
-export async function pollGmailInbox(deps: AppDeps, env: Record<string, string | undefined> = process.env, f: Fetch = fetch): Promise<PollResult> {
+/**
+ * Time budget for one pass. cron-job.org gives up on a request after 30 s, so the inbox read stops starting new
+ * messages after this long and leaves the rest (newer mail) for the next tick, a minute later.
+ */
+export const INBOX_BUDGET_MS = 20_000;
+
+export async function pollGmailInbox(deps: AppDeps, env: Record<string, string | undefined> = process.env, f: Fetch = fetch,
+  budgetMs = INBOX_BUDGET_MS, wallClock: () => number = Date.now): Promise<PollResult> {
+  const started = wallClock();
   const token = await gmailAccessToken(env, f);
   const auth = { Authorization: `Bearer ${token}` };
   // Read or unread: Gmail may mark mail as read on its own (e.g. a message to yourself). Replies already stored
@@ -86,7 +95,9 @@ export async function pollGmailInbox(deps: AppDeps, env: Record<string, string |
   const out: PollResult = { scanned: 0, processed: 0, errors: 0 };
 
   // Oldest first, so a guest's replies are applied in the order they were sent.
-  for (const { id } of (list.messages ?? []).reverse()) {
+  const ids_ = (list.messages ?? []).reverse();
+  for (const [i, { id }] of ids_.entries()) {
+    if (wallClock() - started >= budgetMs) { out.deferred = ids_.length - i; break; }
     out.scanned++;
     try {
       const meta = await gmailJson<GmailMessage>(await f(`${API}/messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To&metadataHeaders=In-Reply-To&metadataHeaders=References&metadataHeaders=Message-ID`, { headers: auth }), "metadata");
