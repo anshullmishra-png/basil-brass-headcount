@@ -208,6 +208,21 @@ With `EMAIL_PROVIDER=fake` and no `DATABASE_URL`, the app uses an in-memory stor
 4. **Host:** deploy to Vercel with these variables.
 5. **Scheduler:** call `POST /api/tick` every minute with `Authorization: Bearer $CRON_SECRET`. cron-job.org works on Vercel's free plan (Vercel's own per-minute cron needs a Pro plan).
 6. **Demo data (optional):** `POST /api/demo` with the same bearer token creates three `DEMO-` events that never send email. Remove them with `delete from events where event_code like 'DEMO-%'`.
+7. **Alerts:** in cron-job.org, turn on **Notify on failure** for the tick job. `/api/tick` returns **503** when Gmail can't be read or an email can't be sent, so a broken token reaches you within minutes.
+
+### When Gmail stops working (`invalid_grant`)
+
+If the logs show `gmail token refresh failed (invalid_grant)` and `/api/tick` returns 503, Google has revoked `GOOGLE_REFRESH_TOKEN`. No email is sent or read until it is replaced.
+
+**Most common cause: the Google account's password was changed.** Google then revokes every refresh token with Gmail access. This happened on 10 Dec 2026. Other causes: access removed at [myaccount.google.com/permissions](https://myaccount.google.com/permissions), the token unused for 6 months, or the consent screen left in *Testing* (tokens expire after 7 days; keep it *In production*).
+
+**Fix (about 5 minutes, no code change):**
+1. In this folder, run `node --env-file=.env.local scripts/google-oauth.mjs`, open the printed link if no browser opens, sign in as the sending address and approve. The new token is saved in `.env.local`.
+2. In Vercel → Project → Settings → Environment Variables, replace `GOOGLE_REFRESH_TOKEN` (Production) with the new value.
+3. Redeploy production; environment changes apply only to new deployments.
+4. Check: no more `invalid_grant` in the Vercel logs, and cron-job.org shows 200 again.
+
+**After every Google password change, repeat these steps.** A spare "backup" token does not help: a password change revokes all of the account's Gmail tokens at once.
 
 ## Configuration
 
