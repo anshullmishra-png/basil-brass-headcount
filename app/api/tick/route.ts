@@ -18,7 +18,12 @@ async function handle(req: Request) {
   if (gmailInboxConfigured()) {
     try { inbox = await pollGmailInbox(deps); } catch (e) { inbox = { error: (e as Error).message }; console.error(`gmail inbox: ${(e as Error).message}`); }
   }
-  return NextResponse.json({ ...(await tick(deps)), ...(inbox ? { inbox } : {}) });
+  const result = await tick(deps);
+  if (result.failed) console.error(`tick: ${result.failed} email(s) failed to send: ${result.lastError}`);
+  // Answer 503 when the inbox could not be read or emails could not be sent, so the cron service
+  // (cron-job.org) marks the run as failed and can alert, instead of a silent 200. The pass still ran.
+  const unhealthy = (inbox && "error" in inbox) || !!result.failed;
+  return NextResponse.json({ ...result, ...(inbox ? { inbox } : {}) }, { status: unhealthy ? 503 : 200 });
 }
 export const POST = handle;
 export const GET = handle; // Vercel Cron issues GET with Authorization: Bearer $CRON_SECRET

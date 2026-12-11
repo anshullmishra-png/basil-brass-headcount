@@ -110,6 +110,28 @@ describe("/api/tick (cron)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ invites: 4, reminders: 0, closed: 0 });
   });
+  it("emails failing at the provider (e.g. a dead Gmail token): 503 so the cron service flags the run", async () => {
+    await setupEvent(h.deps, { guests: 2 });
+    h.deps.provider.failAll = true;
+    const res = await tickPost(req(`Bearer ${CRON}`));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ invites: 0, failed: 2, lastError: "provider_error: fake provider failure" });
+  });
+  it("Gmail inbox token rejected: 503 with the reason, and the scheduler pass still runs", async () => {
+    await setupEvent(h.deps, { guests: 1 });
+    vi.stubEnv("EMAIL_PROVIDER", "smtp");
+    vi.stubEnv("INBOUND_DOMAIN", "");
+    vi.stubEnv("GOOGLE_CLIENT_ID", "i"); vi.stubEnv("GOOGLE_CLIENT_SECRET", "s"); vi.stubEnv("GOOGLE_REFRESH_TOKEN", "dead");
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })) as typeof fetch;
+    try {
+      const res = await tickPost(req(`Bearer ${CRON}`));
+      expect(res.status).toBe(503);
+      const json = await res.json();
+      expect(json.invites).toBe(1);
+      expect(json.inbox.error).toMatch(/invalid_grant.*GOOGLE_REFRESH_TOKEN is expired or revoked/);
+    } finally { globalThis.fetch = realFetch; vi.unstubAllEnvs(); }
+  });
   it("GET works the same way (Vercel-style cron)", async () => {
     expect((await tickGet(req(`Bearer ${CRON}`, "GET"))).status).toBe(200);
   });

@@ -26,9 +26,21 @@ export async function gmailAccessToken(env: Record<string, string | undefined>, 
       refresh_token: env.GOOGLE_REFRESH_TOKEN ?? "", grant_type: "refresh_token",
     }),
   });
-  const j = (await r.json()) as { access_token?: string; error?: string };
-  if (!j.access_token) throw new Error(`gmail token refresh failed (${j.error ?? r.status})`);
+  const j = (await r.json().catch(() => ({}))) as { access_token?: string; error?: string };
+  if (j.error === "invalid_grant") {
+    // Google no longer accepts GOOGLE_REFRESH_TOKEN (expired, revoked, or the OAuth app is still in "Testing",
+    // where tokens last 7 days). Nothing can be sent or read until it is re-issued.
+    throw new Error("gmail token refresh failed (invalid_grant): GOOGLE_REFRESH_TOKEN is expired or revoked; re-run scripts/google-oauth.mjs, update the env var and redeploy");
+  }
+  if (!j.access_token) throw new Error(`gmail token refresh failed (${j.error ?? `HTTP ${r.status}`})`);
   return j.access_token;
+}
+
+/** Parses a Gmail API response, failing with the HTTP status instead of a JSON parse error on an HTML error page. */
+export async function gmailJson<T>(res: Response, what: string): Promise<T> {
+  if (!res.ok) throw new Error(`gmail ${what} returned HTTP ${res.status}`);
+  const text = await res.text();
+  try { return JSON.parse(text) as T; } catch { throw new Error(`gmail ${what} returned non-JSON (HTTP ${res.status}): ${text.slice(0, 80)}`); }
 }
 
 interface Part { mimeType?: string; body?: { data?: string }; parts?: Part[]; headers?: { name: string; value: string }[] }
@@ -70,14 +82,14 @@ export async function pollGmailInbox(deps: AppDeps, env: Record<string, string |
   // are skipped by Message-ID below. No "-from:me": a guest may share the host's mailbox (e.g. a self-test);
   // our own outgoing mail never carries a token in To or an In-Reply-To of ours, so it is skipped too.
   const q = encodeURIComponent("in:inbox newer_than:2d");
-  const list = (await (await f(`${API}/messages?maxResults=50&q=${q}`, { headers: auth })).json()) as { messages?: { id: string }[] };
+  const list = await gmailJson<{ messages?: { id: string }[] }>(await f(`${API}/messages?maxResults=50&q=${q}`, { headers: auth }), "list");
   const out: PollResult = { scanned: 0, processed: 0, errors: 0 };
 
   // Oldest first, so a guest's replies are applied in the order they were sent.
   for (const { id } of (list.messages ?? []).reverse()) {
     out.scanned++;
     try {
-      const meta = (await (await f(`${API}/messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To&metadataHeaders=In-Reply-To&metadataHeaders=References&metadataHeaders=Message-ID`, { headers: auth })).json()) as GmailMessage;
+      const meta = await gmailJson<GmailMessage>(await f(`${API}/messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To&metadataHeaders=In-Reply-To&metadataHeaders=References&metadataHeaders=Message-ID`, { headers: auth }), "metadata");
       const mh = headerMap(meta);
       const recipients = [...addresses(get(mh, "To")), ...addresses(get(mh, "Cc")), ...addresses(get(mh, "Delivered-To")), ...addresses(get(mh, "X-Original-To"))];
       const hasToken = recipients.some((a) => TOKEN.test(a));
@@ -90,14 +102,14 @@ export async function pollGmailInbox(deps: AppDeps, env: Record<string, string |
       const messageId = get(mh, "Message-ID")?.trim() || `gmail:${id}`;
       if (await deps.store.findMessageByProviderId(messageId)) continue; // already processed on an earlier tick
 
-      const full = (await (await f(`${API}/messages/${id}?format=full`, { headers: auth })).json()) as GmailMessage;
+      const full = await gmailJson<GmailMessage>(await f(`${API}/messages/${id}?format=full`, { headers: auth }), "message");
       const h = headerMap(full);
       h["Message-ID"] = messageId; // de-duplicates re-reads
       await processInbound(deps, {
         from: get(h, "From") ?? "", to: recipients.map((a) => a.replace(/^.*<([^>]+)>.*$/, "$1")), subject: get(h, "Subject") ?? "",
         body: bodyText(full.payload), headers: h, inReplyTo, receivedAt: full.internalDate ? new Date(Number(full.internalDate)) : deps.clock.now(),
       });
-      await f(`${API}/messages/${id}/modify`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ removeLabelIds: ["UNREAD"] }) });
+      await gmailJson(await f(`${API}/messages/${id}/modify`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ removeLabelIds: ["UNREAD"] }) }), "mark-read");
       out.processed++;
     } catch (e) {
       out.errors++;

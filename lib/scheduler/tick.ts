@@ -1,15 +1,21 @@
 import { CLOSE_EMAIL_RETRY_MS, closeEvent, needsCloseRetry, sendCloseEmails } from "../close/closeEvent";
 import { alertHostOfFailures } from "../email/failureAlert";
-import { sendToGuest, type SendDeps } from "../email/send";
+import { sendToGuest, type SendDeps, type SendResult } from "../email/send";
 import { cleanReply } from "../reader/clean";
 import * as T from "../email/templates";
 import { canEmail } from "../rules/contact";
 
-export interface TickResult { invites: number; reminders: number; closed: number }
+/** failed: guest emails the provider rejected this pass (e.g. a dead Gmail token); only present when > 0. */
+export interface TickResult { invites: number; reminders: number; closed: number; failed?: number; lastError?: string }
 
 /** Idempotent scheduler pass (HR-3, HR-4, HR-12). Sends are guarded by canEmail + unique idempotency keys; state updates follow successful sends. */
 export async function tick(deps: SendDeps): Promise<TickResult> {
   const out: TickResult = { invites: 0, reminders: 0, closed: 0 };
+  const noteFailure = (r: SendResult) => {
+    if (r.sent || !r.reason.startsWith("provider_error")) return;
+    out.failed = (out.failed ?? 0) + 1;
+    out.lastError = r.reason;
+  };
   for (const ev of await deps.store.listOpenEvents()) {
     const now = deps.clock.now();
     if (now < ev.closes_at) {
@@ -17,6 +23,7 @@ export async function tick(deps: SendDeps): Promise<TickResult> {
         let g = g0;
         if (canEmail(ev, g, "invite", now).ok) {
           const r = await sendToGuest(deps, ev.id, g.id, "invite", `${g.id}:invite`, T.invite);
+          noteFailure(r);
           // "duplicate" = a previous run claimed the key but crashed before the state update: repair it, don't resend.
           if (r.sent || r.reason === "duplicate") {
             g = await deps.store.updateGuest(g.id, { state: "INVITED" });
@@ -26,6 +33,7 @@ export async function tick(deps: SendDeps): Promise<TickResult> {
         const n = g.reminders_sent + 1;
         if (g.state === "INVITED" && canEmail(ev, g, "reminder", deps.clock.now()).ok) {
           const r = await sendToGuest(deps, ev.id, g.id, "reminder", `${g.id}:reminder:${n}`, T.reminder);
+          noteFailure(r);
           if (r.sent || r.reason === "duplicate") {
             await deps.store.updateGuest(g.id, { reminders_sent: n });
             if (r.sent) out.reminders++;
@@ -36,6 +44,7 @@ export async function tick(deps: SendDeps): Promise<TickResult> {
           const replies = (await deps.store.listMessages({ guestId: g.id, direction: "in" })).filter((m) => m.kind === "reply" && !m.late);
           const text = cleanReply(replies.sort((a, b) => +a.sent_at! - +b.sent_at!).at(-1)?.body ?? "");
           const r = await sendToGuest(deps, ev.id, g.id, "clarification", `${g.id}:clarification`, (e, gg) => T.clarification(e, gg, text));
+          noteFailure(r);
           if (r.sent || r.reason === "duplicate") await deps.store.updateGuest(g.id, { clarification_sent: true, state: "CLARIFY_SENT" });
         }
       }

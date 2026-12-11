@@ -162,6 +162,24 @@ describe("reading replies from the Gmail inbox", () => {
     expect((await sentOut(d, eventId)).filter((m) => m.kind === "reply_ack")).toHaveLength(2);
   });
 
+  const env = { GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s", GOOGLE_REFRESH_TOKEN: "r" };
+  it("a rejected refresh token fails with a message that says how to fix it", async () => {
+    const f = (async () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })) as unknown as typeof fetch;
+    await expect(pollGmailInbox(d, env, f)).rejects.toThrow(/invalid_grant.*re-run scripts\/google-oauth\.mjs/);
+  });
+
+  it("an HTML error page from the Gmail API is reported by HTTP status, not as a JSON parse error", async () => {
+    const f = (async (url: string) => {
+      if (url.startsWith("https://oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "t" }));
+      if (url.includes("/messages?")) return new Response(JSON.stringify({ messages: [{ id: "a" }] }));
+      return new Response("<!DOCTYPE html><html>Service Unavailable</html>", { status: 503 });
+    }) as unknown as typeof fetch;
+    const errs: string[] = [];
+    const orig = console.error; console.error = (m: string) => { errs.push(m); };
+    try { expect(await pollGmailInbox(d, env, f)).toEqual({ scanned: 1, processed: 0, errors: 1 }); } finally { console.error = orig; }
+    expect(errs).toEqual(["gmail inbox: message a failed: gmail metadata returned HTTP 503"]);
+  });
+
   it("reads the text part, or strips HTML when there is none", () => {
     const b64 = (s: string) => Buffer.from(s).toString("base64url");
     expect(bodyText({ mimeType: "multipart/alternative", parts: [{ mimeType: "text/html", body: { data: b64("<p>no</p>") } }, { mimeType: "text/plain", body: { data: b64("yes please") } }] })).toBe("yes please");
