@@ -163,6 +163,20 @@ describe("reading replies from the Gmail inbox", () => {
   });
 
   const env = { GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s", GOOGLE_REFRESH_TOKEN: "r" };
+  it("fetches message headers in parallel (at most 10 at a time)", async () => {
+    let inFlight = 0, peak = 0;
+    const f = (async (url: string) => {
+      if (url.startsWith("https://oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "t" }));
+      if (url.includes("/messages?")) return new Response(JSON.stringify({ messages: Array.from({ length: 25 }, (_, i) => ({ id: `m${i}` })) }));
+      inFlight++; peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight--;
+      return new Response(JSON.stringify({ id: "x", payload: { headers: [{ name: "To", value: "friend@x.com" }] } }));
+    }) as unknown as typeof fetch;
+    expect(await pollGmailInbox(d, env, f)).toEqual({ scanned: 25, processed: 0, errors: 0 });
+    expect(peak).toBe(10);
+  });
+
   it("stops starting new messages when the time budget is used up and reports the rest as deferred", async () => {
     const f = (async (url: string) => {
       if (url.startsWith("https://oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "t" }));

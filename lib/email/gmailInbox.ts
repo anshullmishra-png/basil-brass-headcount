@@ -81,6 +81,21 @@ export interface PollResult { scanned: number; processed: number; errors: number
  * messages after this long and leaves the rest (newer mail) for the next tick, a minute later.
  */
 export const INBOX_BUDGET_MS = 20_000;
+const METADATA_CONCURRENCY = 10;
+
+/** Runs fn over items with at most `limit` in flight; results keep the input order, failures included. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+  const out: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      try { out[i] = { status: "fulfilled", value: await fn(items[i]) }; } catch (reason) { out[i] = { status: "rejected", reason }; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
 
 export async function pollGmailInbox(deps: AppDeps, env: Record<string, string | undefined> = process.env, f: Fetch = fetch,
   budgetMs = INBOX_BUDGET_MS, wallClock: () => number = Date.now): Promise<PollResult> {
@@ -96,11 +111,18 @@ export async function pollGmailInbox(deps: AppDeps, env: Record<string, string |
 
   // Oldest first, so a guest's replies are applied in the order they were sent.
   const ids_ = (list.messages ?? []).reverse();
+  // Headers are fetched in parallel (each Gmail call takes ~0.5 s; 40 of them in a row took ~20 s).
+  // Messages are still handled one at a time, oldest first, below.
+  const metas = await mapLimit(ids_, METADATA_CONCURRENCY, ({ id }) =>
+    f(`${API}/messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To&metadataHeaders=In-Reply-To&metadataHeaders=References&metadataHeaders=Message-ID`, { headers: auth })
+      .then((r) => gmailJson<GmailMessage>(r, "metadata")));
   for (const [i, { id }] of ids_.entries()) {
     if (wallClock() - started >= budgetMs) { out.deferred = ids_.length - i; break; }
     out.scanned++;
     try {
-      const meta = await gmailJson<GmailMessage>(await f(`${API}/messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To&metadataHeaders=In-Reply-To&metadataHeaders=References&metadataHeaders=Message-ID`, { headers: auth }), "metadata");
+      const m = metas[i];
+      if (m.status === "rejected") throw m.reason;
+      const meta = m.value;
       const mh = headerMap(meta);
       const recipients = [...addresses(get(mh, "To")), ...addresses(get(mh, "Cc")), ...addresses(get(mh, "Delivered-To")), ...addresses(get(mh, "X-Original-To"))];
       const hasToken = recipients.some((a) => TOKEN.test(a));
